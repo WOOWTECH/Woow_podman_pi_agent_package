@@ -7,7 +7,7 @@ import { timingSafeEqual } from 'node:crypto';
 export function trusted(req) {
   try {
     const host = req.headers.host;
-    if (typeof host !== 'string' || /[\s/@\\]/.test(host)) return false;
+    if (typeof host !== 'string' || /[\s/@\\?#]/.test(host)) return false;
     const parsed = new URL(`http://${host}`);
     const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
     if (hostname !== 'localhost' && net.isIP(hostname) === 0) return false;

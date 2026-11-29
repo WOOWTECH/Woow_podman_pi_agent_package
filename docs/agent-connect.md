@@ -60,6 +60,9 @@ clean shutdown and restart preserving disables and synthetic identity/credential
 A configured synthetic HTTP provider counts zero requests across both starts.
 The released legacy-off migration is exercised against real plugin code.
 It performs no provider verification or model turns. Synthetic credential bytes
-are preservation fixtures, not a real login test. Physical host upgrades, live
+are preservation fixtures, not a real login test. The image also runs the
+released Omnigent plugin through separate restart processes with confirmed-login
+fixtures, checking host proof and verification receipts across replacement at
+the same package path and a package-source switch. Physical host upgrades, live
 pairing/login, browser interaction and paid model calls are outside this PR's
 acceptance; no host deployment or image publication is performed.

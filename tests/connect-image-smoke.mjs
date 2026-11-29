@@ -81,9 +81,10 @@ try {
   for (const rel of ['pi-paseo/state.json', 'omnigent-plugin/state.json']) {
     const file = path.join(dir, rel); if (fs.existsSync(file)) retained.set(file, fs.readFileSync(file));
   }
-  for (const rel of ['home/.paseo/server-id', 'home/.paseo/daemon-keypair.json', 'omni/auth.json']) {
+  for (const rel of ['pi-paseo/daemon/server-id', 'pi-paseo/daemon/daemon-keypair.json', 'pi-paseo/daemon/config.json', 'omni/auth.json']) {
     const file = path.join(dir, rel); fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ synthetic: path.basename(file) }), { mode: 0o600 }); retained.set(file, fs.readFileSync(file));
+    if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ synthetic: path.basename(file) }), { mode: 0o600 });
+    retained.set(file, fs.readFileSync(file));
   }
   const configBytes = fs.readFileSync(settingsFile);
   await start();

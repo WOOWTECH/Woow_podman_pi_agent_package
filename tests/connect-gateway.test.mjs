@@ -9,7 +9,7 @@ test('Host and Origin boundary matches loopback/raw-IP Pi Web deployment', () =>
     assert.equal(trusted({ headers: { host, origin: `http://${host}` } }), true);
     assert.equal(trusted({ headers: { host, origin: 'https://untrusted.invalid' } }), false);
   }
-  for (const host of [undefined, 'untrusted.invalid', 'localhost@untrusted.invalid', 'localhost/path', 'localhost\\evil']) assert.equal(trusted({ headers: { host } }), false);
+  for (const host of [undefined, 'untrusted.invalid', 'localhost@untrusted.invalid', 'localhost/path', 'localhost?untrusted', 'localhost#untrusted', 'localhost\\evil']) assert.equal(trusted({ headers: { host } }), false);
 });
 test('gateway preserves streaming and checks auth before forwarding any route', async t => {
   const upstream = http.createServer((req, res) => { res.write('hello'); res.end(req.headers['x-ingress-path'] || ' world'); });
