@@ -9,6 +9,13 @@ set -euo pipefail
 # ordinary output instead of being split across two channels.
 exec 2>&1
 
+# Official Claude refuses a root provider process even in default mode. Require
+# the supported nonroot runtime before touching the persistent volume.
+if [ "$(id -u)" = 0 ]; then
+  echo 'pi-web requires a nonroot container UID; use the rootless keep-id Quadlet unit.'
+  exit 1
+fi
+
 # Every file created from here on — including the ones pi-web writes itself —
 # is 600, and every directory 700. This is what actually protects the provider
 # API key. The chmod loop below only ever repaired models.json after the fact,

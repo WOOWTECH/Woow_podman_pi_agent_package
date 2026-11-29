@@ -66,3 +66,28 @@ fixtures, checking host proof and verification receipts across replacement at
 the same package path and a package-source switch. Physical host upgrades, live
 pairing/login, browser interaction and paid model calls are outside this PR's
 acceptance; no host deployment or image publication is performed.
+
+The runtime is nonroot. Both images default to UID/GID 1000; the supported
+rootless Quadlet uses `UserNS=keep-id`, `User=%U`, `Group=%G` so the running
+processes instead use the actual owning host UID/GID. Podman 4.9 or newer is
+required for this Quadlet format. This retains access to the owning user's
+home, Podman socket, user bus and existing named volume. Files written by
+the previous rootless container UID 0 were already owned by that host user;
+they need no chown. No `:U` or recursive host-home/data ownership change is
+performed. Backup export/import and old-image ownership rollback keep the
+same host-side mapping. Files intentionally owned by another host/subordinate
+UID are not repaired automatically; the owner must assess such custom data.
+
+Official Paseo 0.18.1's Claude provider advertises permission-mode switching
+to the SDK even in default mode; Claude CLI 2.1.296 rejects this when UID is
+0. Neither the official server nor that guard is changed. Startup refuses
+UID 0 before writing state. CI initializes the actual official Claude SDK
+child in default mode with network disabled, asserts its /proc UID/GID and
+NoNewPrivs, and requires a successful supported-commands control response.
+No user prompt or account authentication is submitted. Login and authenticated
+model-turn acceptance remain owner gates; an authentication error is not
+accepted as success by this smoke. A runner-only migration fixture additionally
+checks legacy private files, restart, the shipped backup export/restore-import
+protocol, CLI precedence, unchanged host-home ownership, an owner-only bus
+transport fixture and the actual mounted rootless Podman API. This fixture
+does not exercise a real host's systemd user bus or upgrade units.

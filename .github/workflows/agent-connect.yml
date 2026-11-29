@@ -30,7 +30,7 @@ jobs:
           node-version: 22
       - name: Unit and package contracts
         run: |
-          node --test tests/connect-gateway.test.mjs tests/connect-paseo.test.mjs tests/connect-omnigent.test.mjs tests/plugin-pair.test.mjs tests/paseo-runtime-dir.test.mjs tests/paseo-runtime-layers.test.mjs tests/launcher-stop.test.mjs
+          node --test tests/connect-gateway.test.mjs tests/connect-paseo.test.mjs tests/connect-omnigent.test.mjs tests/plugin-pair.test.mjs tests/paseo-runtime-dir.test.mjs tests/paseo-runtime-layers.test.mjs tests/launcher-stop.test.mjs tests/nonroot-runtime.test.mjs
           node tests/cli-image-layers.mjs
           sha256sum -c scripts/lib/quadlet-lib.manifest
       - name: Install Podman
@@ -40,6 +40,7 @@ jobs:
       - name: Build base and host-control without publishing
         run: |
           podman build --format=docker --build-arg VIDEO_TOOLS=${{ matrix.video }} -t localhost/connect-base:test -f Containerfile .
+          test "$(podman run --rm --network none --entrypoint id localhost/connect-base:test -u)" != 0
           podman build --format=docker --build-arg BASE_IMAGE=localhost/connect-base:test -t localhost/connect-host:test -f Containerfile.host-control .
       - name: Actual image acceptance without network
         run: bash tests/connect-image.sh localhost/connect-host:test

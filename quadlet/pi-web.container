@@ -20,8 +20,8 @@
 #
 # There is NO authentication in pi-web, and the same proxy must enforce it.
 # Since pi-web 0.9.0, reaching this port means:
-#   - a browser terminal (/api/terminal) running as container root. Rootless,
-#     that maps to the host account that runs this unit.
+#   - a browser terminal (/api/terminal) running as the owning host user's
+#     nonzero UID inside the container, mapped by rootless keep-id.
 #   - with the host-control mounts below: that account's whole home directory
 #     (read-write), its rootless Podman socket (every container of the
 #     account, including this one) and its user systemd over D-Bus.
@@ -48,6 +48,13 @@ ContainerName=pi-web
 # registry, so Pull=never.
 Image=localhost/woow-podman-pi-agent-host:0.12.0-r8@@PI_IMAGE_VARIANT@@
 Pull=never
+
+# Keep the actual owning host UID/GID inside the container. Image USER alone
+# would map to a subordinate host ID and lose access to the home/socket mounts.
+# Old rootless container-root data is already owned by this host account.
+UserNS=keep-id
+User=%U
+Group=%G
 
 Network=pi-agent.network
 

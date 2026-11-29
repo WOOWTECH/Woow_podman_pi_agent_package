@@ -1,6 +1,6 @@
 # Woow Podman Pi Agent
 
-[![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.4%20rootless-892CA0)](https://podman.io)
+[![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.9%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
 [![pi-web](https://img.shields.io/badge/pi--web-0.12.0-blue)](https://www.npmjs.com/package/@agegr/pi-web)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -45,7 +45,7 @@ The two deployments run the same npm packages, but the packaging decisions diffe
 | `ttyd` sidecar + password Secret | *(removed)* | On Kubernetes a browser terminal was the only practical route to a shell in the pod. Under Podman, `podman exec -it pi-web bash` is the native answer. |
 | `kubectl`, `s6-overlay`, `bashio` in the image | *(removed)* | systemd supervises. There is no second init to reconcile. |
 | three Kubernetes probes | one native `HEALTHCHECK` | Podman honours `HEALTHCHECK` and reports it in `podman ps`. |
-| runs as real `root` on the node | rootless — container `root` maps to host uid 1000 | A container escape lands on an unprivileged user instead of the host root. |
+| runs as real `root` on the node | rootless keep-id — container UID/GID match the owning host account | A container escape lands on an unprivileged user instead of the host root. |
 | Helm chart, `NetworkPolicy`, PVC | Quadlet `.container` / `.network` / `.volume` | Native units, no templating layer between you and the runtime. |
 | Cloudflare Tunnel sidecar | *(removed)* | The Podman host already runs its own tunnel container for every service. |
 | **nginx sidecar for Host/Origin + auth** | ***(removed — moved to the host's shared reverse proxy)*** | The Podman host already runs an nginx / NPM in front of every other service. Shipping our own inside the package meant duplicating that layer and running a second credential store. See [docs/downstream-nginx.md](docs/downstream-nginx.md). |
@@ -58,7 +58,7 @@ What is **identical** on purpose: the `pi` launcher wrapper, the CJK path patch,
 **Image revision 0.12.0-r8** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It shares Pi Web-installed skills, global MCP servers, and workspace files across Pi, Claude Code and Codex; Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves. Executables in the persistent home’s `.local/bin` take precedence.
 
 
-Requires rootless Podman ≥ 4.4 (Quadlet; tested with 4.9.3 on Ubuntu 24.04),
+Requires rootless Podman ≥ 4.9 (Quadlet keep-id; tested with 4.9.3 on Ubuntu 24.04),
 run as the account that owns the containers. Never use `sudo`.
 
 ```bash

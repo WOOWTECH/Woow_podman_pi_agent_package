@@ -289,7 +289,7 @@ graph LR
 | Ingress restriction | `NetworkPolicy` limited to 30141/30142/7681 | pi-web publishes `127.0.0.1:30141` only; downstream proxy is host-local |
 | Health | startup + readiness + liveness probes | one `HEALTHCHECK`, surfaced in `podman ps` |
 | Storage | PVC (`local-path`) | named volume |
-| Privilege | real root on the node | rootless; container root → host uid 1000 |
+| Privilege | real root on the node | rootless keep-id; nonzero container UID/GID = owning host account |
 | Restart policy | `restartPolicy: Always` | `Restart=always` + `enable-linger` |
 | External access | cloudflared sidecar + Cloudflare Access | the host's existing tunnel container |
 

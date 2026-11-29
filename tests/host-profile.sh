@@ -15,6 +15,9 @@ refute() { if "$@"; then echo "host-profile: FAIL: unexpected match: $*" >&2; ex
 grep -qx 'PublishPort=127.0.0.1:30141:30141' "$C"
 refute grep -qE '^PublishPort=(0\.0\.0\.0:)?30141' "$C"
 grep -qx 'NoNewPrivileges=true' "$C"
+grep -qx 'UserNS=keep-id' "$C"
+grep -qx 'User=%U' "$C"
+grep -qx 'Group=%G' "$C"
 
 # The image tag is pinned (<pi-web version>-r<revision>, plus the rendered -slim variant),
 # and its version matches the Containerfile's pi-web.

@@ -457,6 +457,13 @@ ENV HOME=/data/pi-agent/home \
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD curl -fsS http://127.0.0.1:30141/api/home || exit 1
 
+# Standalone runs are nonroot too. Quadlet overrides this numeric default with
+# the owning host UID/GID under keep-id; no host-home or data-tree chown occurs.
+RUN groupadd --gid 1000 pi \
+    && useradd --uid 1000 --gid 1000 --home-dir /data/pi-agent/home --no-create-home --shell /bin/bash pi \
+    && install -d -o 1000 -g 1000 -m 0700 /data/pi-agent
+USER 1000:1000
+
 VOLUME ["/data/pi-agent"]
 EXPOSE 30141
 

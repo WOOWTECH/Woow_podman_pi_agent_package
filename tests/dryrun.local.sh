@@ -37,6 +37,8 @@ for variant in example fixture-slim; do
   _pi_check "$variant: data volume adopted by name" _pi_has "$exec_line" '-v pi-agent-data:/data/pi-agent'
   _pi_check "$variant: Pull=never" _pi_has "$exec_line" '--pull never'
   _pi_check "$variant: no-new-privileges" _pi_has "$exec_line" '--security-opt=no-new-privileges'
+  _pi_check "$variant: host UID/GID mapped unchanged" _pi_has "$exec_line" '--userns keep-id'
+  _pi_check "$variant: dynamic nonroot user" _pi_has "$exec_line" '--user %U:%G'
   _pi_check "$variant: no auto-update label" _pi_hasnt "$exec_line" 'io.containers.autoupdate'
   _pi_check "$variant: no literal account path" _pi_hasnt "$(grep -E '(^|[[:space:]=:])(/host)?/home/[A-Za-z0-9_.-]+|/run/user/[0-9]+' <<<"$unit")" '/'
   _pi_check "$variant: network-online.target dropped" _pi_hasnt "$unit" 'network-online.target'
