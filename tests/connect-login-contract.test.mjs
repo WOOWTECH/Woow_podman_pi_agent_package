@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '..');
 const pins = JSON.parse(fs.readFileSync('/usr/local/share/woow-podman-pi-agent/versions.json', 'utf8'));
@@ -52,7 +52,7 @@ function unpack(directory, version) {
 }
 /** One add-on start in a new process (tests/omnigent-plugin-boot.mjs). */
 function start(f, extra = {}) {
-  const result = spawnSync(process.execPath, [path.join(root, 'tests/omnigent-plugin-boot.mjs')], {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./omnigent-plugin-boot.mjs', import.meta.url))], {
     encoding: 'utf8', timeout: 60_000,
     // Only node on PATH and no Omnigent CLI: dependency discovery stays offline
     // and never reaches the runner's own tools. The image smoke covers the CLIs.
