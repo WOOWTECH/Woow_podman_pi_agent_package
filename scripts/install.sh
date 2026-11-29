@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/install.sh: install or update pi-web as rootless Quadlet units (podman >= 4.4,
+# scripts/install.sh: install or update pi-web as rootless Quadlet units (podman >= 4.9,
 # systemd --user, linger). Idempotent: an unchanged re-run builds nothing and restarts
 # nothing. Run it as the account that owns the containers, never with sudo.
 #
@@ -33,7 +33,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 APP=pi-agent
 ENV_FILE=$HOME/.config/$APP/$APP.env
 ENV_EXAMPLE=$REPO/config/$APP.env.example
-PODMAN_MIN=4.4
+PODMAN_MIN=4.9
 CONTAINER=pi-web
 BASE_REPO=localhost/woow-podman-pi-agent
 UNITS=(pi-agent-network.service pi-agent-data-volume.service pi-web.service pi-web-health.timer)

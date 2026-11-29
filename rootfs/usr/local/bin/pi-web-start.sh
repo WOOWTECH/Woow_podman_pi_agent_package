@@ -9,6 +9,13 @@ set -euo pipefail
 # ordinary output instead of being split across two channels.
 exec 2>&1
 
+# Official Claude refuses a root provider process even in default mode. Require
+# the supported nonroot runtime before touching the persistent volume.
+if [ "$(id -u)" = 0 ]; then
+  echo 'pi-web requires a nonroot container UID; use the rootless keep-id Quadlet unit.'
+  exit 1
+fi
+
 # Every file created from here on — including the ones pi-web writes itself —
 # is 600, and every directory 700. This is what actually protects the provider
 # API key. The chmod loop below only ever repaired models.json after the fact,
@@ -17,6 +24,11 @@ exec 2>&1
 # configuring the provider and the next restart, which is exactly the period it
 # contained a key.
 umask 077
+
+# Next's fetch/runtime cache must be writable for dynamic keep-id UIDs too.
+# The image links only .next/cache here; built application files stay owned
+# by the image. The directory is private, disposable container-local state.
+mkdir -p /tmp/pi-web-next-cache
 
 # shellcheck source=/dev/null
 source /usr/local/bin/pi-agent-env.sh
@@ -119,4 +131,5 @@ log "  data dir : ${PI_CODING_AGENT_DIR}"
 log "  home     : ${HOME}"
 log "  image    : ${PI_AGENT_IMAGE_VERSION:-dev} (pi-web ${PI_WEB_VERSION:-?})"
 
-exec pi-web
+export PI_OMNIGENT_SDK_ROOT=/usr/local/lib/node_modules/@agegr/pi-web
+exec node /usr/local/lib/pi-connect/launch.mjs

@@ -1,6 +1,6 @@
 # Woow Podman Pi Agent
 
-[![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.4%20rootless-892CA0)](https://podman.io)
+[![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.9%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
 [![pi-web](https://img.shields.io/badge/pi--web-0.12.0-blue)](https://www.npmjs.com/package/@agegr/pi-web)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -37,7 +37,7 @@
 | `ttyd` sidecar + 密碼 Secret | *（移除）* | Podman 上 `podman exec -it pi-web bash` 就是原生做法。 |
 | 映像內含 `kubectl`、`s6-overlay`、`bashio` | *（移除）* | systemd 監管，不需第二套 init。 |
 | 三種 Kubernetes probe | 一個原生 `HEALTHCHECK` | Podman 原生支援，顯示在 `podman ps`。 |
-| 以節點上真正的 `root` 執行 | rootless — 容器內 `root` 對應到主機 uid 1000 | 逃逸落到一般使用者而不是 root。 |
+| 以節點上真正的 `root` 執行 | rootless keep-id — 容器內 UID/GID 與擁有者主機帳號一致 | 逃逸落到一般使用者而不是 root。 |
 | Helm chart、`NetworkPolicy`、PVC | Quadlet `.container` / `.network` / `.volume` | 原生 unit，`systemctl --user` 直接讀得到。 |
 | Cloudflare Tunnel sidecar | *（移除）* | 主機本來就有共用 tunnel 容器。 |
 | **Host/Origin + 驗證用的 nginx sidecar** | ***（移除——交給主機共用 reverse proxy）*** | 這台 Podman 主機本來就有 nginx / NPM 在服務其他站台，本套件再包一個等於重複那層、再多維護一組帳號密碼。契約見 [docs/downstream-nginx.md](docs/downstream-nginx.md)。 |
@@ -47,10 +47,10 @@
 ---
 
 ## 安裝
-**映像修訂版 0.12.0-r7** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.12.0），並修復 ChatGPT OAuth 安裝識別碼。Pi Web 安裝的 skills、全域 MCP 與工作區檔案會供 Pi、Claude Code、Codex 共用；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成；持久 HOME 的 `.local/bin` 個人版本優先使用。
+**映像修訂版 0.12.0-r8** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。Pi Web 安裝的 skills、全域 MCP 與工作區檔案會供 Pi、Claude Code、Codex 共用；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成；持久 HOME 的 `.local/bin` 個人版本優先使用。
 
 
-需要 rootless Podman ≥ 4.4（Quadlet；已在 Ubuntu 24.04 的 4.9.3 測試），以擁有這些容器的帳號執行。不要用 `sudo`。
+需要 rootless Podman ≥ 4.9（Quadlet keep-id；已在 Ubuntu 24.04 的 4.9.3 測試），以擁有這些容器的帳號執行。不要用 `sudo`。
 
 ```bash
 git clone https://github.com/WOOWTECH/Woow_podman_pi_agent_package.git
@@ -77,9 +77,9 @@ cd Woow_podman_pi_agent_package
 | `--no-start` | 安裝 unit 並 `daemon-reload`，但不啟動也不重啟 |
 | `--dry-run` | 只計算、驗證並報告會變更什麼，不動任何東西 |
 
-Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r7`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
+Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r8`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
 
-推送與 quadlet 映像 tag 相同的 git tag（例如 `0.12.0-r7`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
+推送與 quadlet 映像 tag 相同的 git tag（例如 `0.12.0-r8`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
 
 全新 volume 首次啟動時，背景會下載約 720MB 影片工具。**UI 全程可用。**
 
@@ -139,7 +139,7 @@ cd Woow_podman_pi_agent_package && git pull
 ./scripts/install.sh                # 接管舊 unit、保留副本、pi-web 重啟一次
 ```
 
-舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.12.0-r7`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
+舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.12.0-r8`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
 
 ---
 
@@ -235,7 +235,7 @@ bash tests/smoke.sh                            # 安裝後檢查
 
 直說。
 
-**瀏覽器終端機就是這個帳號的 root 等級 shell。** pi-web 0.12.0 新增的 `/api/terminal` 會透過 node-pty 開一個 login shell。這個 shell 在容器*內*是 root；rootless Podman 把它對應到執行 unit 的主機帳號。加上 host-control 的掛載，這個帳號的整個家目錄以讀寫方式掛在 `/host$HOME`，它的 rootless Podman socket 可以用（這個帳號的每一個容器，包括 pi-web 自己），它的 user systemd 也可以用。實際上，碰得到終端機的人可以：
+**瀏覽器終端機就是這個帳號的 root 等級 shell。** pi-web 0.12.0 新增的 `/api/terminal` 會透過 node-pty 開一個 login shell。這個 shell 透過 rootless keep-id，在容器*內*使用執行 unit 的主機帳號之非零 UID/GID。加上 host-control 的掛載，這個帳號的整個家目錄以讀寫方式掛在 `/host$HOME`，它的 rootless Podman socket 可以用（這個帳號的每一個容器，包括 pi-web 自己），它的 user systemd 也可以用。實際上，碰得到終端機的人可以：
 
 - 讀取並修改這個帳號擁有的每一個檔案：`~/.ssh`、`~/.local/share/containers` 底下其他服務的資料與 volume、tunnel token；
 - 啟動、停止、exec 進去或替換這個帳號的每一個容器；
@@ -267,3 +267,5 @@ bash tests/smoke.sh                            # 安裝後檢查
 ## 授權
 
 MIT
+
+[Agent Connect／Omnigent Settings 整合與固定來源](docs/agent-connect.md)。

@@ -1,3 +1,6 @@
 *.tar
 *.tgz
 .DS_Store
+
+!candidate-packages/woowtech-pi-paseo-0.1.28.tgz
+!candidate-packages/woowtech-pi-omnigent-plugin-0.3.43.tgz

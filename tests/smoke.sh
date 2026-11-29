@@ -62,6 +62,17 @@ if [[ $src == "$HOME" ]]; then pass "home bind is $HOME -> /host$HOME"; else fai
 hh=$(podman container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER" 2>/dev/null | sed -n 's/^HOST_HOME=//p')
 if [[ $hh == "/host$HOME" ]]; then pass "HOST_HOME=/host$HOME"; else fail "HOST_HOME='${hh:-unset}', want /host$HOME"; fi
 
+# New units use the owning host identity inside the container. Legacy units
+# restored by upgrade rollback keep their old contract until upgraded again.
+if grep -qx 'UserNS=keep-id' "$INSTALLED" 2>/dev/null; then
+  runtime_ids=$(podman exec "$CONTAINER" sh -c 'printf "%s:%s" "$(id -u)" "$(id -g)"' 2>/dev/null || true)
+  if [[ $runtime_ids == "$(id -u):$(id -g)" && $runtime_ids != 0:* ]]; then
+    pass "nonroot runtime identity matches owning host user ($runtime_ids)"
+  else
+    fail "runtime identity '${runtime_ids:-missing}' does not match the nonroot host owner"
+  fi
+fi
+
 # 8. health timer
 if [[ $(systemctl --user is-active pi-web-health.timer 2>/dev/null) == active ]]; then pass "pi-web-health.timer is active"; else fail "pi-web-health.timer is not active"; fi
 

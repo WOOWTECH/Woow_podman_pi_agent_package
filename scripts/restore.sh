@@ -16,6 +16,8 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck source=lib/quadlet-lib.sh
 . "$REPO/scripts/lib/quadlet-lib.sh"
+# shellcheck source=common.sh
+. "$REPO/scripts/common.sh"
 
 VOLUME=pi-agent-data
 archive='' yes=0 safety=1
@@ -58,7 +60,7 @@ fi
 if podman volume exists "$VOLUME" >/dev/null 2>&1; then
   podman volume rm "$VOLUME" >/dev/null || ql_die "cannot remove volume $VOLUME (still used by a container?)"
 fi
-podman volume create "$VOLUME" >/dev/null
+pi_create_data_volume "$VOLUME" >/dev/null
 podman volume import "$VOLUME" "$archive" || ql_die "podman volume import failed; the volume is empty now. Retry, or import the pre-restore export"
 ql_info "restored $VOLUME from $archive"
 systemctl --user start pi-web.service

@@ -1,6 +1,6 @@
 # Woow Podman Pi Agent
 
-[![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.4%20rootless-892CA0)](https://podman.io)
+[![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.9%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
 [![pi-web](https://img.shields.io/badge/pi--web-0.12.0-blue)](https://www.npmjs.com/package/@agegr/pi-web)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -45,7 +45,7 @@ The two deployments run the same npm packages, but the packaging decisions diffe
 | `ttyd` sidecar + password Secret | *(removed)* | On Kubernetes a browser terminal was the only practical route to a shell in the pod. Under Podman, `podman exec -it pi-web bash` is the native answer. |
 | `kubectl`, `s6-overlay`, `bashio` in the image | *(removed)* | systemd supervises. There is no second init to reconcile. |
 | three Kubernetes probes | one native `HEALTHCHECK` | Podman honours `HEALTHCHECK` and reports it in `podman ps`. |
-| runs as real `root` on the node | rootless — container `root` maps to host uid 1000 | A container escape lands on an unprivileged user instead of the host root. |
+| runs as real `root` on the node | rootless keep-id — container UID/GID match the owning host account | A container escape lands on an unprivileged user instead of the host root. |
 | Helm chart, `NetworkPolicy`, PVC | Quadlet `.container` / `.network` / `.volume` | Native units, no templating layer between you and the runtime. |
 | Cloudflare Tunnel sidecar | *(removed)* | The Podman host already runs its own tunnel container for every service. |
 | **nginx sidecar for Host/Origin + auth** | ***(removed — moved to the host's shared reverse proxy)*** | The Podman host already runs an nginx / NPM in front of every other service. Shipping our own inside the package meant duplicating that layer and running a second credential store. See [docs/downstream-nginx.md](docs/downstream-nginx.md). |
@@ -55,10 +55,10 @@ What is **identical** on purpose: the `pi` launcher wrapper, the CJK path patch,
 ---
 
 ## Install
-**Image revision 0.12.0-r7** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.12.0), and fixes ChatGPT OAuth installation identity. It shares Pi Web-installed skills, global MCP servers, and workspace files across Pi, Claude Code and Codex; Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves. Executables in the persistent home’s `.local/bin` take precedence.
+**Image revision 0.12.0-r8** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It shares Pi Web-installed skills, global MCP servers, and workspace files across Pi, Claude Code and Codex; Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves. Executables in the persistent home’s `.local/bin` take precedence.
 
 
-Requires rootless Podman ≥ 4.4 (Quadlet; tested with 4.9.3 on Ubuntu 24.04),
+Requires rootless Podman ≥ 4.9 (Quadlet keep-id; tested with 4.9.3 on Ubuntu 24.04),
 run as the account that owns the containers. Never use `sudo`.
 
 ```bash
@@ -99,13 +99,13 @@ causes downtime.
 | `--no-start` | install the units and `daemon-reload`, but start or restart nothing |
 | `--dry-run` | render, validate and report what would change; touch nothing |
 
-The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r7`) and is
+The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r8`) and is
 pinned in `quadlet/pi-web.container`; `Pull=never`, because `install.sh` uses
 the images built on the host itself.
 
 The arm64 host-control image is also published as
 `ghcr.io/woowtech/woow-podman-pi-agent-host` by `.github/workflows/publish.yml`
-when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r7`):
+when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r8`):
 `<tag>` is the full image and `<tag>-slim` the `PI_VIDEO_TOOLS=false` one. Each
 release's notes carry both arm64 manifest digests; pull by digest, not by tag.
 A published tag is never overwritten: change the image, bump `-rN`. The base
@@ -185,7 +185,7 @@ cd Woow_podman_pi_agent_package && git pull
 
 The old files are copied to `~/.local/state/woow-quadlet/pi-agent/` (`replaced/`,
 `adopted/`) before they are overwritten. Mounts, environment, network, volume
-and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r7`)
+and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r8`)
 and the auto-update label goes. To roll back, copy the old files back and run
 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`;
 the old `:latest` image is still there.
@@ -310,8 +310,8 @@ Stated plainly.
 
 **The browser terminal is a root-equivalent shell for the account.** pi-web
 0.9.0 added `/api/terminal`, which spawns a login shell through node-pty. The
-shell runs as root *inside* the container; rootless Podman maps that to the
-host account that runs the unit. With the host-control mounts that account's
+shell runs with the host account's nonzero UID/GID *inside* the container
+through rootless keep-id. With the host-control mounts that account's
 entire home directory is mounted read-write at `/host$HOME`, its rootless
 Podman socket is reachable (every container of the account, this one included)
 and so is its user systemd. In practice, anyone who reaches the terminal can:
@@ -368,3 +368,5 @@ directories.
 ## License
 
 MIT
+
+[Agent Connect / Omnigent Settings integration and pinned provenance](docs/agent-connect.md).

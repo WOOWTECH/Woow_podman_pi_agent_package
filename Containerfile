@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r7 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r8 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -30,9 +30,9 @@
 #     the result in `podman ps`; there is no need to emulate Kubernetes'
 #     three-probe model.
 #
-# Rootless note: the container runs as root INSIDE its user namespace, which
-# maps to the unprivileged host user (uid 1000). That is a meaningful security
-# improvement over the k3s deployment, which ran as real root on the node.
+# Rootless note: Quadlet uses keep-id and runs the container with the owning
+# host user's nonzero UID/GID inside the rootless user namespace. The runtime
+# identity follows that host user; it does not hardcode the host UID to 1000.
 
 
 # =============================================================================
@@ -79,7 +79,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # time; they are runtime deps of the `skills` CLI and are installed in stage 2.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates curl gnupg build-essential python3 \
+       ca-certificates curl gnupg build-essential python3 git util-linux \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
@@ -106,8 +106,40 @@ RUN apt-get update \
 #   - PI_WEB_PASSWORD now enables built-in Basic Auth (username "pi").
 #     Unused in this deployment; nginx and the network boundary are the control.
 ARG PI_WEB_VERSION=0.12.0
-RUN npm install -g --omit=dev --prefix=/opt/piweb "@agegr/pi-web@${PI_WEB_VERSION}" \
-    && rm -rf /tmp/npm-cache
+ARG PI_WEB_SOURCE_COMMIT=894e1a28dbeeb7b457c7712e495d975fe9927b89
+COPY patches/pi-web-source/ /opt/pi-web-source/
+COPY patches/ /opt/patches/
+RUN set -euo pipefail; \
+    ROOT=/opt/piweb-source/package; \
+    RUNTIME_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web; \
+    mkdir -p "$(dirname "$ROOT")" "$(dirname "$RUNTIME_ROOT")" /opt/piweb/bin; \
+    git init "$ROOT"; \
+    git -C "$ROOT" remote add origin https://github.com/agegr/pi-web.git; \
+    PINNED_SOURCE_COMMIT="$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").sourceCommit')"; \
+    PINNED_SOURCE_REF="$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").sourceRef')"; \
+    test "$PI_WEB_SOURCE_COMMIT" = "$PINNED_SOURCE_COMMIT"; \
+    test "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").version')" = "$PI_WEB_VERSION"; \
+    git -C "$ROOT" fetch --depth=1 origin "refs/tags/$PINNED_SOURCE_REF:refs/tags/$PINNED_SOURCE_REF"; \
+    test "$(git -C "$ROOT" rev-parse "refs/tags/$PINNED_SOURCE_REF^{commit}")" = "$PINNED_SOURCE_COMMIT"; \
+    git -C "$ROOT" checkout --detach "$PINNED_SOURCE_COMMIT"; \
+    test "$(git -C "$ROOT" rev-parse HEAD)" = "$PINNED_SOURCE_COMMIT"; \
+    echo "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").patchSha256')  /opt/pi-web-source/pi-web-0.12.0-next-16.4.6.patch" | sha256sum -c -; \
+    git -C "$ROOT" apply /opt/pi-web-source/pi-web-0.12.0-next-16.4.6.patch; \
+    echo "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").patchedPackageJsonSha256')  $ROOT/package.json" | sha256sum -c -; \
+    echo "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").patchedPackageLockSha256')  $ROOT/package-lock.json" | sha256sum -c -; \
+    node -e 'const p=require(process.argv[1]); if(p.version!==process.argv[2]||p.dependencies.next!=="16.4.6"||p.devDependencies["eslint-config-next"]!=="16.4.6")process.exit(1)' "$ROOT/package.json" "$PI_WEB_VERSION"; \
+    cd "$ROOT"; npm ci --include=dev --no-fund; npm audit --audit-level=high --no-fund; \
+    mapfile -d '' FILES < <(find "$ROOT" -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print0); \
+    test "${#FILES[@]}" -ge 1; node /opt/patches/fix-unicode-space-paths.mjs "${FILES[@]}"; \
+    NEXT_TELEMETRY_DISABLED=1 npm run build; \
+    node -e 'const p=require(process.argv[1]); if(p.version!=="16.4.6")process.exit(1)' "$ROOT/node_modules/next/package.json"; \
+    npm prune --omit=dev --ignore-scripts --no-fund; \
+    rm -rf "$ROOT/.git" "$ROOT/.next/cache" "$ROOT/node_modules/.cache"; \
+    test ! -e "$ROOT/.git" && test ! -e "$ROOT/.next/cache" && test ! -e "$ROOT/node_modules/.cache"; \
+    ln -s "$ROOT" "$RUNTIME_ROOT"; \
+    ln -s ../lib/node_modules/@agegr/pi-web/bin/pi-web.js /opt/piweb/bin/pi-web; \
+    rm -rf /tmp/npm-cache
+
 
 # pi-coding-agent 1.1.0 imports MCP_TYPESCRIPT_PREAMBLE, but its ^1.1.0 range
 # currently resolves pi-codemode 1.2.0, which removed that export. Keep the
@@ -129,6 +161,7 @@ RUN set -euo pipefail; \
 # production pull. Persistent user binaries still take precedence at runtime.
 COPY cli-runtime/claude/ /opt/pi-clis/claude/
 RUN npm ci --omit=dev --prefix=/opt/pi-clis/claude \
+    && rm -rf /opt/pi-clis/claude/node_modules/@anthropic-ai/claude-code-linux-*-musl \
     && /opt/pi-clis/claude/node_modules/.bin/claude --version | grep -q '^2.1.296' \
     && chmod -R a+rX,go-w /opt/pi-clis/claude \
     && rm -rf /tmp/npm-cache
@@ -146,7 +179,7 @@ RUN npm ci --omit=dev --prefix=/opt/pi-clis/codex \
 # 3.11, so uv installs a standalone CPython next to the venv. Every dependency
 # is pinned with hashes in cli-runtime/omnigent/requirements.txt (regenerate
 # with `uv pip compile --universal --python-version 3.12 --generate-hashes`).
-# 0.12.0 is the version of the WOOWTECH Omnigent server and runner images.
+# Plugin 0.3.43 requires CLI 0.16.0 and its maintenance-preservation contract.
 # The paths must stay the same in stage 2: the venv points at this Python.
 COPY --from=ghcr.io/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500 /uv /usr/local/bin/uv
 COPY cli-runtime/omnigent/requirements.txt /opt/omnigent/requirements.txt
@@ -157,9 +190,52 @@ RUN set -euo pipefail; \
     uv pip install --python /opt/omnigent/venv/bin/python --require-hashes --no-deps \
        -r /opt/omnigent/requirements.txt; \
     OMNI_HOME="$(mktemp -d)"; \
-    HOME="${OMNI_HOME}" /opt/omnigent/venv/bin/omni --version | grep -q '^omnigent 0.12.0'; \
+    HOME="${OMNI_HOME}" /opt/omnigent/venv/bin/omni --version | grep -q '^omnigent 0.16.0'; \
     rm -rf "${OMNI_HOME}"; \
     chmod -R a+rX,go-w /opt/omnigent
+
+# Omnigent 0.3.43 requires CLI 0.16 and its source-preservation guard.
+RUN /opt/omnigent/venv/bin/python -I -c 'from pathlib import Path; import claude_agent_sdk; (Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude").unlink(missing_ok=True)'
+COPY patches/omnigent-reminder-patch/ /opt/patches/omnigent-reminder-patch/
+COPY patches/tests/omnigent-reminder-patch.test.py /opt/patches/tests/omnigent-reminder-patch.test.py
+RUN SITE_PACKAGES="$(/opt/omnigent/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && /opt/omnigent/venv/bin/python /opt/patches/omnigent-reminder-patch/omnigent-reminder-patch.py --site-packages "${SITE_PACKAGES}" --strict \
+    && /opt/omnigent/venv/bin/python /opt/patches/tests/omnigent-reminder-patch.test.py \
+    && grep -q 'omnigent-reminder-patch v2' "${SITE_PACKAGES}/omnigent/harnesses/claude_native/bridge.py"
+# Omnigent's "Configure Pi" model picker asks the host which models a Pi
+# session may start with. For a Pi on its own login, the pinned Omnigent
+# answers from auth.json INTERSECT models-store.json. Pi writes that store for
+# providers whose catalog it refreshes over the network, so a compatible
+# endpoint declared in models.json -- which is what this image's own Models
+# page writes -- is in neither file: the dialog then offers only "Default" and
+# Pi cannot be used through Omnigent at all. The patch routes that empty case
+# to `pi --list-models`, which already knows. Same script as
+# Woow_k3s_pi_agent_package charts/pi-agent/files (byte-identical copy), where
+# it runs from the chart's postStart instead. The gate reads the same pin the
+# venv was built from, and --strict turns a version bump or an anchor drift
+# into a red build rather than an image that silently ships an empty picker.
+COPY patches/omnigent-model-options-patch/ /opt/patches/omnigent-model-options-patch/
+COPY patches/tests/omnigent-model-options-patch.test.py /opt/patches/tests/omnigent-model-options-patch.test.py
+RUN SITE_PACKAGES="$(/opt/omnigent/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && /opt/omnigent/venv/bin/python /opt/patches/omnigent-model-options-patch/omnigent-model-options-patch.py --site-packages "${SITE_PACKAGES}" --strict --expected-version "0.16.0" \
+    && /opt/omnigent/venv/bin/python /opt/patches/tests/omnigent-model-options-patch.test.py \
+    && grep -q '_ambient_pi_model_options' "${SITE_PACKAGES}/omnigent/harnesses/pi_native/credentials.py"
+# Preserve native history/config and undelivered posts during automatic
+# maintenance. Reuse PR741's reviewed payload unchanged; unknown SDK source
+# bytes fail the build. Explicit session deletion keeps its existing behavior.
+COPY patches/omnigent-native-maintenance-patch/ /opt/patches/omnigent-native-maintenance-patch/
+RUN --network=none set -eu; \
+    SP="$(/opt/omnigent/venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"; \
+    PATCH=/opt/patches/omnigent-native-maintenance-patch; \
+    /opt/omnigent/venv/bin/python -c 'import importlib.metadata, json, sys; lock=json.load(open(sys.argv[1])); sys.exit(0 if importlib.metadata.version("omnigent") == lock["capturedCoreVersion"] == sys.argv[2] else "maintenance SDK version differs from reviewed source lock")' "$PATCH/source-lock.json" "0.16.0"; \
+    /opt/omnigent/venv/bin/python -B "$PATCH/apply_maintenance_patch.py" --site-packages "$SP" --strict; \
+    /opt/omnigent/venv/bin/python -B -m unittest discover -s "$PATCH/tests" -p 'test_build_patch.py'; \
+    /opt/omnigent/venv/bin/python -B "$PATCH/apply_maintenance_patch.py" --site-packages "$SP" --strict --check-only; \
+    PI_NATIVE_MAINTENANCE_TEST_SOURCE="$SP/omnigent/native/native_bridge_common.py" \
+      setpriv --reuid=1000 --regid=1000 --clear-groups -- \
+      /opt/omnigent/venv/bin/python -B -m unittest discover -s "$PATCH/tests" -p 'test_maintenance_preservation.py'; \
+    chmod a+r,go-w "$SP/omnigent/native/native_bridge_common.py" \
+      "$SP/omnigent/native/__pycache__"/native_bridge_common.*.pyc
 
 # Validate the installed native module by loading it and checking its API.
 # Current node-pty packages store platform binaries under `prebuilds/`, not
@@ -180,7 +256,7 @@ RUN set -euo pipefail; \
 # these files since 0.83.0 was renaming a `signal` parameter to `context`.
 COPY patches/ /opt/patches/
 RUN set -euo pipefail; \
-    mapfile -d '' FILES < <(find /opt/piweb/lib/node_modules/@agegr/pi-web \
+    mapfile -d '' FILES < <(find -L /opt/piweb/lib/node_modules/@agegr/pi-web \
       -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print0); \
     echo "[patch] found ${#FILES[@]} path-utils.js copies"; \
     if [ "${#FILES[@]}" -lt 1 ]; then \
@@ -196,6 +272,21 @@ RUN set -euo pipefail; \
     && grep -q '__piChatGPTDeviceId' \
        "/opt/piweb/lib/node_modules/@agegr/pi-web/.next/server/app/api/auth/login/[provider]/route.js"
 
+
+RUN PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web node --test /opt/patches/tests/omnigent-settings.test.mjs \
+    && node /opt/patches/patch-omnigent-settings.mjs /opt/piweb/lib/node_modules/@agegr/pi-web
+
+# Released pair: checksums and metadata are validated before installation.
+COPY candidate-packages/ /opt/candidate-packages/
+COPY cli-runtime/versions.json /opt/versions.json
+RUN node /opt/patches/verify-plugin-pair.mjs /opt/versions.json /opt \
+    && PI_PASEO_EXPECTED_VERSION=0.1.28 PI_PASEO_EXPECTED_RUNTIME_REVISION=0.18.1-r1-5c179b2ea977 node /opt/patches/build-paseo.mjs \
+    # Managed installs start private. This immutable image runtime contains
+    # public package code/receipts only; arbitrary keep-id UIDs must read it.
+    && chmod -R a+rX,go-w /opt/woow/paseo-runtime \
+    && setpriv --reuid=1001 --regid=1001 --clear-groups -- node --input-type=module -e \
+       'const {runtimeReady}=await import("/opt/woow/pi-paseo-plugin/src/runtime-layout.mjs"); if(!runtimeReady({runtimeDir:"/opt/woow/paseo-runtime"}))throw new Error("Baked Paseo runtime is not readable by a nonroot UID");' \
+    && node /opt/patches/split-paseo-runtime.mjs /opt/woow/pi-paseo-plugin /opt/woow/paseo-runtime /opt/woow/paseo-runtime-layers
 
 # =============================================================================
 # Stage 2 — the runtime image. No compiler, no npm registry access.
@@ -219,6 +310,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # entrypoint starts a bootstrap that cannot succeed and logs a failed venv on
 # every boot.
 ARG VIDEO_TOOLS=1
+# BZIP2 is a reserved bzip2 options environment variable.
+ARG BZIP2_PACKAGE=bzip2
 
 # Base runtime. ca-certificates/curl/git/gnupg/jq/openssh-client are needed by
 # the provider check, the models.json merge and the `skills` CLI, which shells
@@ -234,7 +327,7 @@ ARG VIDEO_TOOLS=1
 # on-restart bug if/when this flavor gets one.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates curl git gnupg jq openssh-client tini tmux procps less vim-tiny \
+       ca-certificates curl git gnupg jq openssh-client tini tmux procps less vim-tiny "${BZIP2_PACKAGE}" \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
@@ -281,6 +374,7 @@ RUN if [ "${VIDEO_TOOLS}" = "1" ]; then \
 # The finished, patched pi-web tree from stage 1. `npm install -g --prefix` put
 # it under /opt/piweb/{lib,bin}, so it lands at /usr/local unchanged and the
 # `pi-web` bin stays a working RELATIVE symlink into lib/node_modules.
+COPY --from=piweb-builder /opt/piweb-source /opt/piweb-source
 COPY --from=piweb-builder /opt/piweb/lib/node_modules /usr/local/lib/node_modules
 COPY --from=piweb-builder /opt/piweb/bin              /usr/local/bin
 COPY --from=piweb-builder /opt/pi-clis/claude /opt/pi-clis/claude
@@ -288,6 +382,15 @@ COPY --from=piweb-builder /opt/pi-clis/codex /opt/pi-clis/codex
 # Python and the omnigent venv in separate layers, for the same slow-pull reason.
 COPY --from=piweb-builder /opt/omnigent/python /opt/omnigent/python
 COPY --from=piweb-builder /opt/omnigent/venv /opt/omnigent/venv
+
+COPY --from=piweb-builder /opt/woow/pi-paseo-plugin /opt/woow/pi-paseo-plugin
+COPY --from=piweb-builder /opt/woow/pi-omnigent-plugin /opt/woow/pi-omnigent-plugin
+COPY --from=piweb-builder /opt/woow/paseo-runtime-layers/a/ /
+COPY --from=piweb-builder /opt/woow/paseo-runtime-layers/b/ /
+COPY cli-runtime/versions.json /usr/local/share/woow-podman-pi-agent/versions.json
+RUN ln -s /usr/local/lib/node_modules/@agegr/pi-web/node_modules /opt/woow/pi-paseo-plugin/node_modules \
+    && ln -s /usr/local/lib/node_modules/@agegr/pi-web/node_modules /opt/woow/pi-omnigent-plugin/node_modules \
+    && ln -s /opt/woow/pi-paseo-plugin/bin/cli.mjs /usr/local/bin/pi-paseo
 
 COPY rootfs/ /
 
@@ -300,13 +403,14 @@ COPY rootfs/ /
 RUN CHECK_HOME="$(mktemp -d)" \
     && HOME="${CHECK_HOME}" /opt/pi-clis/claude/node_modules/.bin/claude --version | grep -q '^2.1.296' \
     && HOME="${CHECK_HOME}" /opt/pi-clis/codex/node_modules/.bin/codex --version | grep -q '0.162.1' \
-    && chmod +x /usr/local/bin/pi /usr/local/bin/claude /usr/local/bin/codex /usr/local/bin/pi-web-start.sh /usr/local/bin/video-tools-init.sh /usr/local/bin/pi-agent-share-state.mjs \
+    && chmod +x /usr/local/bin/pi-omnigent /opt/woow/pi-paseo-plugin/bin/cli.mjs /usr/local/bin/pi /usr/local/bin/claude /usr/local/bin/codex /usr/local/bin/pi-web-start.sh /usr/local/bin/video-tools-init.sh /usr/local/bin/pi-agent-share-state.mjs \
+    && sh -n /usr/local/bin/pi-omnigent \
     && sh -n /usr/local/bin/claude \
     && sh -n /usr/local/bin/codex \
     # omni from the image.
     && ln -s /opt/omnigent/venv/bin/omni /usr/local/bin/omni \
     && ln -s /opt/omnigent/venv/bin/omnigent /usr/local/bin/omnigent \
-    && HOME="${CHECK_HOME}" omni --version | grep -q '^omnigent 0.12.0' \
+    && HOME="${CHECK_HOME}" omni --version | grep -q '^omnigent 0.16.0' \
     # Fail the build rather than ship an image where `pi` resolves to nothing.
     # Upstream installs the coding agent only as a transitive dependency, so npm
     # never links its bin — without the launcher, every terminal workflow dies.
@@ -357,6 +461,14 @@ ENV HOME=/data/pi-agent/home \
 # route that answers 200 on a fresh install with no session context.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD curl -fsS http://127.0.0.1:30141/api/home || exit 1
+
+# Standalone runs are nonroot too. Quadlet overrides this numeric default with
+# the owning host UID/GID under keep-id; no host-home or data-tree chown occurs.
+RUN groupadd --gid 1000 pi \
+    && useradd --uid 1000 --gid 1000 --home-dir /data/pi-agent/home --no-create-home --shell /bin/bash pi \
+    && install -d -o 1000 -g 1000 -m 0700 /data/pi-agent \
+    && ln -s /tmp/pi-web-next-cache /usr/local/lib/node_modules/@agegr/pi-web/.next/cache
+USER 1000:1000
 
 VOLUME ["/data/pi-agent"]
 EXPOSE 30141

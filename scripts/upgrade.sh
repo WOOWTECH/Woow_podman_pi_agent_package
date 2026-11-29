@@ -41,7 +41,7 @@ while (($#)); do
   shift
 done
 ql_require_rootless
-ql_require_podman_min 4.4
+ql_require_podman_min 4.9
 [[ -f $QDIR/pi-web.container && -f $ENV_FILE ]] || ql_die "pi-web is not installed by this package yet; run scripts/install.sh"
 
 prev_image=$(sed -n 's/^Image=//p' "$QDIR/pi-web.container" | tail -n1)
