@@ -13,6 +13,7 @@ if (process.argv[2] === 'snapshot') {
     return [file, stat.uid, stat.gid, stat.mode, stat.ino, createHash('sha256').update(fs.readFileSync(`${root}/${file}`)).digest('hex')];
   })));
 } else {
+  const fresh = process.argv[2] === 'fresh';
   assert.equal(process.getuid(), Number(process.env.EXPECT_UID));
   assert.equal(process.getgid(), Number(process.env.EXPECT_GID));
   assert.notEqual(process.getuid(), 0);
@@ -35,9 +36,12 @@ if (process.argv[2] === 'snapshot') {
   assert.equal(fs.readFileSync('/hostfixture/sentinel', 'utf8'), 'host-home-retained');
   assert.equal(fs.statSync('/hostfixture/sentinel').uid, process.getuid());
   fs.writeFileSync('/hostfixture/nonroot-write', 'owner-only-host-write');
-  assert.equal(fs.readFileSync('/data/pi-agent/home/persistent.txt', 'utf8'), 'legacy-private-data');
-  for (const file of files) assert.equal(fs.statSync(`/data/pi-agent/${file}`).uid, process.getuid(), file);
-  assert.equal(execFileSync('codex', { encoding: 'utf8' }).trim(), String(process.getuid()), 'persistent user CLI precedes image CLI');
+  assert.equal(fs.statSync('/data/pi-agent').uid, process.getuid(), 'volume mountpoint keeps the actual host owner');
+  if (!fresh) {
+    assert.equal(fs.readFileSync('/data/pi-agent/home/persistent.txt', 'utf8'), 'legacy-private-data');
+    for (const file of files) assert.equal(fs.statSync(`/data/pi-agent/${file}`).uid, process.getuid(), file);
+    assert.equal(execFileSync('codex', { encoding: 'utf8', timeout: 5000 }).trim(), String(process.getuid()), 'persistent user CLI precedes image CLI');
+  }
   const persisted = '/data/pi-agent/home/new-session.json';
   const value = { uid: process.getuid(), gid: process.getgid(), retained: true };
   if (fs.existsSync(persisted)) assert.deepEqual(JSON.parse(fs.readFileSync(persisted)), value);
@@ -55,5 +59,5 @@ if (process.argv[2] === 'snapshot') {
   assert.equal(fs.statSync('/run/host/podman.sock').uid, process.getuid());
   assert.equal(execFileSync('podman', ['info', '--format', '{{.Host.Security.Rootless}}'], { encoding: 'utf8', timeout: 15000 }).trim(), 'true', 'actual mounted rootless Podman API remains accessible');
   assert.match(fs.readFileSync('/proc/self/status', 'utf8'), /^NoNewPrivs:\s+1$/m);
-  console.log(`PASS keep-id migration/persistence/Next disk cache/host-home/owner-only sockets: uid=${process.getuid()} gid=${process.getgid()}, rootless Podman client connected.`);
+  console.log(`PASS ${fresh ? 'fresh keep-id' : 'keep-id migration/persistence'}/Next disk cache/host-home/owner-only sockets: uid=${process.getuid()} gid=${process.getgid()}, rootless Podman client connected.`);
 }

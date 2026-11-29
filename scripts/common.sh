@@ -2,6 +2,13 @@
 # scripts/common.sh: pi-agent helpers shared by install.sh and the tests.
 # Source it after scripts/lib/quadlet-lib.sh.
 
+# Match the Quadlet volume's canonical rootless ownership for restore/fresh
+# fixtures. Explicit UID/GID prevents first-use image metadata from changing
+# the volume root to the image's fixed UID. Existing volumes are never chowned.
+pi_create_data_volume() {
+  podman volume create --opt o=uid=0,gid=0 --opt nocopy "$1"
+}
+
 # pi_adopt_legacy_units <app> <rendered_dir> <doc_url> <unit...>
 # Take over the helper units that a pre-quadlet-lib install.sh copied straight into
 # ~/.config/systemd/user. They are ours - same Documentation= URL - but in no manifest, so

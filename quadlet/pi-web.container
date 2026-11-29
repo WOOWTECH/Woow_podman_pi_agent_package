@@ -61,7 +61,7 @@ Network=pi-agent.network
 # Loopback-only publish. Never widen it to 0.0.0.0 (see above).
 PublishPort=127.0.0.1:30141:30141
 
-Volume=pi-agent-data.volume:/data/pi-agent
+Volume=pi-agent-data.volume:/data/pi-agent:nocopy
 # Host-control profile: the owning account's home, rootless Podman socket and
 # user bus.
 Volume=%h:/host%h:rw

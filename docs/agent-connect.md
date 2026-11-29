@@ -77,6 +77,15 @@ they need no chown. No `:U` or recursive host-home/data ownership change is
 performed. Backup export/import and old-image ownership rollback keep the
 same host-side mapping. Files intentionally owned by another host/subordinate
 UID are not repaired automatically; the owner must assess such custom data.
+Fresh named volumes explicitly use canonical rootless UID/GID 0 and
+`Copy=false`; the container mount uses `nocopy`. These are volume-owner
+settings, not the container process identity: namespace 0 maps to the host
+owner, and keep-id exposes that owner as its actual nonzero UID. Podman 4.9
+otherwise copies the image mountpoint's UID-1000 metadata on first use.
+Restore uses the same explicit volume-creation helper before import. Existing
+volumes keep their current ownership and are never recursively repaired.
+Use the supplied Quadlet/restore workflow for keep-id runs; a manually
+created named volume must use these same ownership/nocopy options.
 The baked public Paseo runtime is normalized to readable/executable,
 non-writable image artifacts before layer splitting. A build check runs its
 unchanged runtimeReady validation as UID/GID 1001. This does not chmod any
@@ -94,7 +103,8 @@ accepted as success by this smoke. A runner-only migration fixture additionally
 checks legacy private files, restart, the shipped backup export/restore-import
 protocol, CLI precedence, unchanged host-home ownership, an owner-only bus
 transport fixture and the actual mounted rootless Podman API. This fixture
-does not exercise a real host's systemd user bus or upgrade units.
+also starts a genuinely fresh explicit-owner volume twice. It does not
+exercise a real host's systemd user bus or upgrade units.
 
 Next startup keeps build artifacts image-owned. Only `.next/cache` links to
 a private container-local `/tmp/pi-web-next-cache`, created by the runtime

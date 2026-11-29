@@ -12,6 +12,12 @@ Description=pi-agent persistent data
 
 [Volume]
 VolumeName=pi-agent-data
+# Canonical rootless namespace 0 maps to the owning host user, not host root.
+# Explicit ownership disables Podman's first-use image-directory chown.
+# The volume has no image seed data; never copy UID 1000 image metadata over it.
+User=0
+Group=0
+Copy=false
 
 [Install]
 WantedBy=default.target
