@@ -30,9 +30,9 @@
 #     the result in `podman ps`; there is no need to emulate Kubernetes'
 #     three-probe model.
 #
-# Rootless note: the container runs as root INSIDE its user namespace, which
-# maps to the unprivileged host user (uid 1000). That is a meaningful security
-# improvement over the k3s deployment, which ran as real root on the node.
+# Rootless note: Quadlet uses keep-id and runs the container with the owning
+# host user's nonzero UID/GID inside the rootless user namespace. The runtime
+# identity follows that host user; it does not hardcode the host UID to 1000.
 
 
 # =============================================================================
