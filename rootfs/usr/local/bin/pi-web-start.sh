@@ -25,6 +25,11 @@ fi
 # contained a key.
 umask 077
 
+# Next's fetch/runtime cache must be writable for dynamic keep-id UIDs too.
+# The image links only .next/cache here; built application files stay owned
+# by the image. The directory is private, disposable container-local state.
+mkdir -p /tmp/pi-web-next-cache
+
 # shellcheck source=/dev/null
 source /usr/local/bin/pi-agent-env.sh
 

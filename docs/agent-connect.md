@@ -91,3 +91,9 @@ checks legacy private files, restart, the shipped backup export/restore-import
 protocol, CLI precedence, unchanged host-home ownership, an owner-only bus
 transport fixture and the actual mounted rootless Podman API. This fixture
 does not exercise a real host's systemd user bus or upgrade units.
+
+Next startup keeps build artifacts image-owned. Only `.next/cache` links to
+a private container-local `/tmp/pi-web-next-cache`, created by the runtime
+UID. The migration smoke serves the root page/manifest/API and executes the
+installed Next FileSystemCache write/read path with disk flushing enabled,
+checking the cache file owner. This also covers a runner UID other than 1000.

@@ -310,8 +310,8 @@ Stated plainly.
 
 **The browser terminal is a root-equivalent shell for the account.** pi-web
 0.9.0 added `/api/terminal`, which spawns a login shell through node-pty. The
-shell runs as root *inside* the container; rootless Podman maps that to the
-host account that runs the unit. With the host-control mounts that account's
+shell runs with the host account's nonzero UID/GID *inside* the container
+through rootless keep-id. With the host-control mounts that account's
 entire home directory is mounted read-write at `/host$HOME`, its rootless
 Podman socket is reachable (every container of the account, this one included)
 and so is its user systemd. In practice, anyone who reaches the terminal can:

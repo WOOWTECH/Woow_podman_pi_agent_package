@@ -461,7 +461,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
 # the owning host UID/GID under keep-id; no host-home or data-tree chown occurs.
 RUN groupadd --gid 1000 pi \
     && useradd --uid 1000 --gid 1000 --home-dir /data/pi-agent/home --no-create-home --shell /bin/bash pi \
-    && install -d -o 1000 -g 1000 -m 0700 /data/pi-agent
+    && install -d -o 1000 -g 1000 -m 0700 /data/pi-agent \
+    && ln -s /tmp/pi-web-next-cache /usr/local/lib/node_modules/@agegr/pi-web/.next/cache
 USER 1000:1000
 
 VOLUME ["/data/pi-agent"]
