@@ -1,5 +1,5 @@
 {
-  "_note": "The only place these bundled versions are written, beside the vendored archives and their record in candidate-packages/manifest.json. The Dockerfile (stage pins), the CI test job and the tests read this file; claude/ and codex/ package locks, omnigent/requirements.* and the manifest must pin the same versions (tests/versions.test.mjs). agentConnect is the @woowtech/pi-paseo archive: paseoVersion is the Paseo daemon it installs and runtimeRevision is derived from its runtime lockfile. Pi Web stays pinned with its settings patch. The paired Agent Connect / Omnigent GitHub Release archives, source revisions and adapter digests are pinned here and recorded in candidate-packages/manifest.json.",
+  "_note": "Immutable released pair and bundled CLI pins. Containerfile verifies archive bytes; tests/plugin-pair.test.mjs verifies adapter digests and combined binding. See docs/agent-connect.md for provenance, Pi Web 0.12 compatibility and hash-locked CLI 0.16 rationale.",
   "omnigentPlugin": {
     "version": "0.3.43",
     "archive": "candidate-packages/woowtech-pi-omnigent-plugin-0.3.43.tgz",

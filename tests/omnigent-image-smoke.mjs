@@ -10,7 +10,7 @@ import { seed, loadPlugin, BUNDLE } from '/usr/local/lib/pi-omnigent-ha/lifecycl
 // The image's copy of cli-runtime/versions.json: the pins it was built from.
 const pins = JSON.parse(fs.readFileSync('/usr/local/share/woow-podman-pi-agent/versions.json', 'utf8'));
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'omnigent-image-smoke-'));
-Object.assign(process.env, { HOME: path.join(temporary, 'home'), PI_CODING_AGENT_DIR: temporary,
+Object.assign(process.env, { HOME: path.join(temporary, 'home'), PI_CODING_AGENT_DIR: temporary, PI_AGENT_DATA_DIR: temporary,
   PI_OMNIGENT_STATE_DIR: path.join(temporary, 'omnigent-plugin'), OMNIGENT_CONFIG_HOME: path.join(temporary, 'omni'),
   OMNIGENT_DATA_DIR: path.join(temporary, 'omni'), PI_OMNIGENT_SDK_ROOT: '/usr/local/lib/node_modules/@agegr/pi-web' });
 fs.mkdirSync(process.env.HOME);

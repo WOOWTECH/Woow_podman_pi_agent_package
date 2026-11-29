@@ -6,12 +6,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import http from 'node:http';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'podman-connect-'));
 const home = path.join(dir, 'home'); fs.mkdirSync(home);
 Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: dir, PI_AGENT_DATA_DIR: dir,
   PI_OMNIGENT_SDK_ROOT: '/usr/local/lib/node_modules/@agegr/pi-web',
   PI_OMNIGENT_STATE_DIR: path.join(dir, 'omnigent-plugin'), OMNIGENT_CONFIG_HOME: path.join(dir, 'omni'), OMNIGENT_DATA_DIR: path.join(dir, 'omni'),
   PI_PASEO_RUNTIME_DIR: '/opt/woow/paseo-runtime', PI_WEB_PORT: '30141', PI_WEB_PASSWORD: 'offline-synthetic-password', VIDEO_PIPELINE_ENABLED: 'false' });
+// A configured synthetic provider proves startup never calls a model/provider
+// endpoint. The counter survives both starts; it is never an external service.
+let providerCalls = 0;
+const provider = http.createServer((req, res) => { providerCalls++; req.resume(); res.writeHead(500); res.end('Model calls forbidden in smoke'); });
+provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+fs.writeFileSync(path.join(dir, 'models.json'), JSON.stringify({ providers: { offline: {
+  baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, apiKey: 'synthetic-offline-key', api: 'openai-completions',
+  models: [{ id: 'offline-model', name: 'Offline fixture', contextWindow: 8192, maxTokens: 256, reasoning: false, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+} } }), { mode: 0o600 });
 let child, logs = '';
 const base = 'http://127.0.0.1:30141';
 const authorization = `Basic ${Buffer.from('pi:offline-synthetic-password').toString('base64')}`;
@@ -92,8 +102,10 @@ try {
   assert.deepEqual(sessions, [], 'startup/restart never creates setup conversations');
   await stop();
   assert.doesNotMatch(logs, /SyntaxError|ERR_MODULE_NOT_FOUND|does not provide an export|settings socket unavailable|initialization needs attention/);
+  assert.equal(providerCalls, 0, 'configured synthetic model/provider receives no requests during startup, Settings or restart');
   console.log('PASS actual offline Podman entrypoint: paired SDK extensions, Settings endpoints, auth/origin/token guards, clean stop, restart retains disables and synthetic identity/credentials; model/provider calls=0.');
 } finally {
+  provider.close(); provider.closeAllConnections();
   if (child?.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} child.stdout.destroy(); child.stderr.destroy(); }
   fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -173,7 +173,7 @@ RUN npm ci --omit=dev --prefix=/opt/pi-clis/codex \
     && rm -rf /tmp/npm-cache
 
 # The Omnigent CLI (`omni`), which connects this agent to an Omnigent server as
-# a host. Before 0.12.0-r8 it was installed by hand with `uv tool install` into
+# a host. Before 0.12.0-r7 it was installed by hand with `uv tool install` into
 # the pi-agent-data volume, so a new volume had no `omni` and the version was
 # whatever PyPI served that day. omnigent needs Python >= 3.12 and bookworm has
 # 3.11, so uv installs a standalone CPython next to the venv. Every dependency

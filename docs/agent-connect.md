@@ -31,8 +31,8 @@ installation/launcher commands; the package owns Pi Web 0.12.
 
 Portable bridge, lifecycle, runtime preparation/splitting, compiled Settings
 patch, Pi Web source rebuild pins, maintenance patches and smoke fixtures were
-adapted from WOOWTECH/Woow_pi_agent (HA 0.15.29, paired release migration
-2026-11-29). Source paths are retained as `pi-paseo-ha` / `pi-omnigent-ha` for
+adapted from [WOOWTECH/Woow_ha_pi_agent_add_on](https://github.com/WOOWTECH/Woow_ha_pi_agent_add_on/tree/96cc1477ba5930c688c4c4ec1448b63908261587)
+(HA 0.15.29, commit `96cc1477ba5930c688c4c4ec1448b63908261587`, paired release migration 2026-11-29). Source paths are retained as `pi-paseo-ha` / `pi-omnigent-ha` for
 traceability; these modules have no Supervisor, bashio, s6 or HA runtime
 requirement. MIT plugin licenses are included beside the bridges.
 
@@ -57,6 +57,8 @@ adds amd64 full/slim acceptance without modifying checksummed vendored CI.
 SDK extension loading, dependency guard, real startup/Settings, trust/auth/token
 checks, no setup sessions, runtimeReady, CLI version, Tasks, native PID writers,
 clean shutdown and restart preserving disables and synthetic identity/credentials.
+A configured synthetic HTTP provider counts zero requests across both starts.
+The released legacy-off migration is exercised against real plugin code.
 It performs no provider verification or model turns. Synthetic credential bytes
 are preservation fixtures, not a real login test. Physical host upgrades, live
 pairing/login, browser interaction and paid model calls are outside this PR's

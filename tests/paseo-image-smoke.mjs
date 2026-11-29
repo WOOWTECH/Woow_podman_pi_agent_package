@@ -11,7 +11,7 @@ const pins = JSON.parse(fs.readFileSync('/usr/local/share/woow-podman-pi-agent/v
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ha-paseo-image-'));
 try {
   process.env.HOME = path.join(agentDir, 'home'); fs.mkdirSync(process.env.HOME);
-  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env.PI_CODING_AGENT_DIR = agentDir; process.env.PI_AGENT_DATA_DIR = agentDir;
   process.env.PI_PASEO_RUNTIME_DIR = '/opt/woow/paseo-runtime';
   const lifecycle = await import('/usr/local/lib/pi-paseo-ha/lifecycle.mjs');
   assert.equal(lifecycle.seed().seeded, true);
@@ -52,6 +52,15 @@ try {
   assert.equal(status.settings.agentCollaboration, false, 'agent collaboration stays off unless someone turns it on');
   const sdk = JSON.parse(fs.readFileSync('/usr/local/lib/node_modules/@agegr/pi-web/package.json'));
   assert.equal(sdk.version, '0.12.0');
+  // Real released migration: old Agent Connect stored off in state.json while
+  // host-registration still said enabled. Restore must carry off forward.
+  const legacyDir = path.join(agentDir, 'pi-paseo'); fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'state.json'), JSON.stringify({ installationId: 'offline-legacy-fixture', installedVersion: '0.11.2', desiredEnabled: false }), { mode: 0o600 });
+  fs.writeFileSync(path.join(legacyDir, 'host-registration.json'), JSON.stringify({ enabled: true }), { mode: 0o600 });
+  assert.equal((await plugin.api.lifecycle({ action: 'restore' })).phase, 'disabled');
+  const registration = JSON.parse(fs.readFileSync(path.join(legacyDir, 'host-registration.json')));
+  assert.equal(registration.enabled, false); assert.equal(registration.legacyOffResolved, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(legacyDir, 'state.json'))).installationId, 'offline-legacy-fixture');
   const settings = path.join(agentDir, 'settings.json'); fs.writeFileSync(settings, '{"packages":[]}');
   assert.equal(lifecycle.seed().seeded, false); assert.equal(await lifecycle.loadPlugin(), null);
   console.log(`PASS offline HA image: Agent Connect ${pins.version}, Paseo CLI ${pins.paseoVersion} (${pins.runtimeRevision}), both native writers, no bundled web client, Pi Web 0.12 SDK, settings-only registration/removal.`, JSON.stringify(native));

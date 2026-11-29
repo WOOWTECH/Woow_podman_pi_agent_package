@@ -16,7 +16,9 @@
 # this dir. Pinning it to the named volume is what makes them survive a
 # container replacement — unpinned, they land on the container's ephemeral
 # root filesystem.
-export PI_CODING_AGENT_DIR="${PI_AGENT_DATA_DIR}"
+# Omnigent supplies an isolated provider directory per session. BASH_ENV runs
+# before the pi launcher can save it, so retain explicit caller values here.
+export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR-${PI_AGENT_DATA_DIR}}"
 
 # The agent creates per-session worktrees under $HOME/pi-cwd-*. Same reasoning.
 export HOME="${PI_AGENT_DATA_DIR}/home"

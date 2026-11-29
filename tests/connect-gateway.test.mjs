@@ -28,3 +28,15 @@ test('gateway preserves streaming and checks auth before forwarding any route', 
   assert.equal(response.status, 200); assert.equal(await response.text(), 'hello world');
   assert.equal((await fetch(base + '/paseo/setup', { headers: { authorization: auth, origin: 'https://untrusted.invalid' } })).status, 403);
 });
+test('BASH_ENV preserves isolated Omnigent provider scope before pi launcher runs', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { resolve } = await import('node:path');
+  const script = resolve('rootfs/usr/local/bin/pi-agent-env.sh');
+  for (const value of [undefined, '/session/offline-provider', '']) {
+    const env = { ...process.env, BASH_ENV: script, PI_AGENT_DATA_DIR: '/offline-data' };
+    delete env.PI_CODING_AGENT_DIR;
+    if (value !== undefined) env.PI_CODING_AGENT_DIR = value;
+    const result = spawnSync('bash', ['-c', 'printf "%s" "$PI_CODING_AGENT_DIR"'], { env, encoding: 'utf8' });
+    assert.equal(result.status, 0); assert.equal(result.stdout, value ?? '/offline-data');
+  }
+});

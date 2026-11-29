@@ -384,4 +384,3 @@ test('retired and missing static routes are 404; only listed codes reach the pag
   assert.ok(['ENOENT', 'EACCES', 'ERR_MODULE_NOT_FOUND', 'WEB_CLIENT_NOT_READY'].every(value => logged.some(line => line.includes(`(${value})`))), logged.join('\n'));
   assert.ok(logged.every(line => !/private-(file|module)/.test(line)), 'the add-on log keeps the code, never the message');
 });
-
