@@ -281,6 +281,11 @@ COPY candidate-packages/ /opt/candidate-packages/
 COPY cli-runtime/versions.json /opt/versions.json
 RUN node /opt/patches/verify-plugin-pair.mjs /opt/versions.json /opt \
     && PI_PASEO_EXPECTED_VERSION=0.1.28 PI_PASEO_EXPECTED_RUNTIME_REVISION=0.18.1-r1-5c179b2ea977 node /opt/patches/build-paseo.mjs \
+    # Managed installs start private. This immutable image runtime contains
+    # public package code/receipts only; arbitrary keep-id UIDs must read it.
+    && chmod -R a+rX,go-w /opt/woow/paseo-runtime \
+    && setpriv --reuid=1001 --regid=1001 --clear-groups -- node --input-type=module -e \
+       'const {runtimeReady}=await import("/opt/woow/pi-paseo-plugin/src/runtime-layout.mjs"); if(!runtimeReady({runtimeDir:"/opt/woow/paseo-runtime"}))throw new Error("Baked Paseo runtime is not readable by a nonroot UID");' \
     && node /opt/patches/split-paseo-runtime.mjs /opt/woow/pi-paseo-plugin /opt/woow/paseo-runtime /opt/woow/paseo-runtime-layers
 
 # =============================================================================

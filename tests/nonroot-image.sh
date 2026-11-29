@@ -62,7 +62,7 @@ stop
 test "$before" = "$(node tests/nonroot-volume-probe.mjs snapshot "$mount")"
 test "$home_before" = "$(stat -c '%u:%g:%a:%i' "$work/host-home/sentinel")"
 # Use the shipped backup helper, then the same volume-import path as restore.sh.
-# shellcheck source=../scripts/lib/quadlet-lib.sh
+# shellcheck source=scripts/lib/quadlet-lib.sh
 source scripts/lib/quadlet-lib.sh
 archive=$(ql_backup_volume "$volume" "$work/backup")
 podman volume create "$restored" >/dev/null

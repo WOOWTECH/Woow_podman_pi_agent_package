@@ -77,6 +77,10 @@ they need no chown. No `:U` or recursive host-home/data ownership change is
 performed. Backup export/import and old-image ownership rollback keep the
 same host-side mapping. Files intentionally owned by another host/subordinate
 UID are not repaired automatically; the owner must assess such custom data.
+The baked public Paseo runtime is normalized to readable/executable,
+non-writable image artifacts before layer splitting. A build check runs its
+unchanged runtimeReady validation as UID/GID 1001. This does not chmod any
+user data or relax the plugin's path/hash/receipt checks.
 
 Official Paseo 0.18.1's Claude provider advertises permission-mode switching
 to the SDK even in default mode; Claude CLI 2.1.296 rejects this when UID is
