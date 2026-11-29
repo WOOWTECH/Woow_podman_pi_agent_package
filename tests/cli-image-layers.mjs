@@ -28,7 +28,7 @@ assert.match(text, /@earendil-works\/pi-codemode@1\.1\.0/, "pi-codemode stays on
 
 // Omnigent CLI: one hash-locked version, the same in the lock, the build check and the
 // runtime check, with Python and the venv in separate runtime layers.
-const omnigent = "0.12.0";
+const omnigent = "0.16.0";
 const requirements = readFileSync(`${root}/cli-runtime/omnigent/requirements.txt`, "utf8");
 assert.match(requirements, new RegExp(`^omnigent==${omnigent.replaceAll(".", "\\.")} \\\\$`, "m"), "omnigent lock pin");
 for (const line of requirements.split("\n").filter((l) => /^[A-Za-z0-9]/.test(l))) {

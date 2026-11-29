@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0-r8
+
+- Ship Agent Connect 0.1.28 with Omnigent plugin 0.3.43, Settings-only binding and no automatic setup conversation. Keep tenant disables, credentials and identity across restarts.
+- Bake verified Paseo CLI 0.18.1 runtime and Tasks builtin in separate layers; add bzip2. No first-use dependency installation is required.
+- Use hash-locked Omnigent CLI 0.16.0 required by plugin 0.3.43, including reviewed maintenance-preservation fixes. Keep persistent user CLI precedence.
+- Rebuild pinned Pi Web 0.12.0 with Next 16.4.6 and verified Settings patch; Podman gateway preserves Host/Origin/Basic Auth. Add offline actual-image acceptance for amd64/arm64 full/slim without changing vendored Quadlet CI.
+
 ## 0.12.0-r7
 
 - Bake the Omnigent CLI into the image: `omni` and `omnigent` (omnigent 0.12.0, the version of the WOOWTECH Omnigent server and runner) in `/usr/local/bin`, from a venv on a uv-installed CPython 3.12.14 under `/opt/omnigent`. Every dependency is pinned with hashes in `cli-runtime/omnigent/requirements.txt`. Before this, `omni` existed only where someone had run `uv tool install omnigent` into the volume, at whatever version PyPI served. A copy in the persistent home's `.local/bin` still takes precedence.

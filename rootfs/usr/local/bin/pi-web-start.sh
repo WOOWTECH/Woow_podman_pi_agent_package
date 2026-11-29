@@ -119,4 +119,5 @@ log "  data dir : ${PI_CODING_AGENT_DIR}"
 log "  home     : ${HOME}"
 log "  image    : ${PI_AGENT_IMAGE_VERSION:-dev} (pi-web ${PI_WEB_VERSION:-?})"
 
-exec pi-web
+export PI_OMNIGENT_SDK_ROOT=/usr/local/lib/node_modules/@agegr/pi-web
+exec node /usr/local/lib/pi-connect/launch.mjs
