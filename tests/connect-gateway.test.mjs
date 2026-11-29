@@ -32,11 +32,18 @@ test('BASH_ENV preserves isolated Omnigent provider scope before pi launcher run
   const { spawnSync } = await import('node:child_process');
   const { resolve } = await import('node:path');
   const script = resolve('rootfs/usr/local/bin/pi-agent-env.sh');
-  for (const value of [undefined, '/session/offline-provider', '']) {
-    const env = { ...process.env, BASH_ENV: script, PI_AGENT_DATA_DIR: '/offline-data' };
-    delete env.PI_CODING_AGENT_DIR;
+  for (const SHLVL of ['0', '1']) for (const value of [undefined, '/session/offline-provider', '']) {
+    const env = { PATH: process.env.PATH, BASH_ENV: script, PI_AGENT_DATA_DIR: '/offline-data', SHLVL };
     if (value !== undefined) env.PI_CODING_AGENT_DIR = value;
-    const result = spawnSync('bash', ['-c', 'printf "%s" "$PI_CODING_AGENT_DIR"'], { env, encoding: 'utf8' });
-    assert.equal(result.status, 0); assert.equal(result.stdout, value ?? '/offline-data');
+    // Node's default piped stdin is a socket. At SHLVL=0 Bash can mistake it
+    // for a remote shell and read .bashrc instead of BASH_ENV. No input is
+    // needed here: /dev/null tests automatic BASH_ENV loading at both levels.
+    const result = spawnSync('bash', ['-c', 'printf "%s" "$PI_CODING_AGENT_DIR"'], {
+      env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const context = `SHLVL=${SHLVL}, caller directory=${JSON.stringify(value) ?? 'unset'}`;
+    assert.equal(result.status, 0, context);
+    assert.equal(result.stderr, '', context);
+    assert.equal(result.stdout, value ?? '/offline-data', context);
   }
 });
