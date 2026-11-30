@@ -9,4 +9,4 @@ archive=$(npm_config_cache="$out/npm-cache" npm pack --silent --pack-destination
 printf '%s  %s\n' a229d8c14e52096f00e344ce66189b8f235b9a51a239cb5e4666a25ec917fad2 "$out/$archive" | sha256sum --check --status
 tar -xOf "$out/$archive" package/.next/prerender-manifest.json > "$out/published-manifest.json"
 node -e 'const p=require(process.argv[1]).preview; if(!p || typeof p.previewModeId!=="string" || p.previewModeId.length!==32) process.exit(1)' "$out/published-manifest.json"
-rm -rf "$out/npm-cache" "$out/$archive"
+rm -rf "${out:?}/npm-cache" "${out:?}/${archive:?}"
