@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r8 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r9 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -136,6 +136,9 @@ RUN set -euo pipefail; \
     npm prune --omit=dev --ignore-scripts --no-fund; \
     rm -rf "$ROOT/.git" "$ROOT/.next/cache" "$ROOT/node_modules/.cache"; \
     test ! -e "$ROOT/.git" && test ! -e "$ROOT/.next/cache" && test ! -e "$ROOT/node_modules/.cache"; \
+    node /opt/patches/patch-preview-rotation.mjs "$ROOT"; \
+    mv "$ROOT/.next/prerender-manifest.json" "$ROOT/.next/prerender-manifest.image.json"; \
+    ln -s /tmp/pi-web-preview/prerender-manifest.json "$ROOT/.next/prerender-manifest.json"; \
     ln -s "$ROOT" "$RUNTIME_ROOT"; \
     ln -s ../lib/node_modules/@agegr/pi-web/bin/pi-web.js /opt/piweb/bin/pi-web; \
     rm -rf /tmp/npm-cache
@@ -327,7 +330,7 @@ ARG BZIP2_PACKAGE=bzip2
 # on-restart bug if/when this flavor gets one.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates curl git gnupg jq openssh-client tini tmux procps less vim-tiny "${BZIP2_PACKAGE}" \
+       ca-certificates curl git gnupg jq openssh-client tini tmux procps less vim-tiny tzdata "${BZIP2_PACKAGE}" \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \

@@ -29,6 +29,9 @@ umask 077
 # The image links only .next/cache here; built application files stay owned
 # by the image. The directory is private, disposable container-local state.
 mkdir -p /tmp/pi-web-next-cache
+node /usr/local/lib/pi-web/prepare-preview.mjs \
+  /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json \
+  /tmp/pi-web-preview
 
 # shellcheck source=/dev/null
 source /usr/local/bin/pi-agent-env.sh
@@ -83,12 +86,11 @@ fi
 # --- Timezone -----------------------------------------------------------------
 # Debian defaults to UTC, which makes session timestamps and any SRT cue the
 # video pipeline generates awkward for a Taipei team. Node reads TZ from the
-# environment, not /etc/timezone, so both are set.
+# environment. Nonroot processes cannot update the image's /etc files; TZ is
+# inherited by Node and other tools instead.
 if [ -n "${TZ:-}" ]; then
   if [ -f "/usr/share/zoneinfo/${TZ}" ]; then
-    ln -sf "/usr/share/zoneinfo/${TZ}" /etc/localtime
-    echo "${TZ}" > /etc/timezone
-    log "timezone set to ${TZ}"
+    log "timezone environment set to ${TZ}"
   else
     log "WARNING: timezone '${TZ}' not found in /usr/share/zoneinfo — staying on UTC"
   fi
