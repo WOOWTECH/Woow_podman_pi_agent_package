@@ -20,6 +20,11 @@ if (process.argv[2] === 'snapshot') {
   for (const route of ['/', '/manifest.webmanifest', '/api/home']) {
     assert.equal((await fetch(`http://127.0.0.1:30141${route}`)).status, 200, `Next startup serves ${route} under the mapped UID`);
   }
+  assert.equal(process.env.TZ, 'Asia/Taipei');
+  assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, 'Asia/Taipei');
+  assert.equal(execFileSync('date', ['+%z'], { encoding: 'utf8' }).trim(), '+0800');
+  assert.equal(fs.statSync('/etc/localtime').uid, 0);
+  assert.equal(fs.statSync('/etc/timezone').uid, 0);
   const piWeb = '/usr/local/lib/node_modules/@agegr/pi-web';
   const require = createRequire(`${piWeb}/package.json`);
   const FileSystemCache = require('next/dist/server/lib/incremental-cache/file-system-cache').default;

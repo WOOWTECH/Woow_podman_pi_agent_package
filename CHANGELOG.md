@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0-r9
+
+- Rotate all Pi Web preview secrets at every launch in a private nonroot-writable runtime manifest; refuse to start if rotation fails. Keep built files immutable and the Next cache private.
+- Preserve TZ for Node and command-line tools without attempting to write root-owned /etc files.
+
 ## 0.12.0-r8
 
 - Ship Agent Connect 0.1.28 with Omnigent plugin 0.3.43, Settings-only binding and no automatic setup conversation. Keep tenant disables, credentials and identity across restarts.

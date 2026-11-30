@@ -1,4 +1,4 @@
-# Agent Connect / Omnigent in Podman 0.12.0-r8
+# Agent Connect / Omnigent in Podman 0.12.0-r9
 
 The image contains the released Agent Connect 0.1.28 and Omnigent plugin 0.3.43
 pair. `cli-runtime/versions.json` records archive SHA-256, upstream commits,
@@ -106,7 +106,7 @@ transport fixture and the actual mounted rootless Podman API. This fixture
 also starts a genuinely fresh explicit-owner volume twice. It does not
 exercise a real host's systemd user bus or upgrade units.
 
-Next startup keeps build artifacts image-owned. Only `.next/cache` links to
+Next startup keeps build artifacts image-owned. The immutable prerender manifest is copied to a private runtime directory and all three preview secrets rotate before each Next launch; rotation failure stops Pi Web. `.next/cache` links to
 a private container-local `/tmp/pi-web-next-cache`, created by the runtime
 UID. The migration smoke serves the root page/manifest/API and executes the
 installed Next FileSystemCache write/read path with disk flushing enabled,
