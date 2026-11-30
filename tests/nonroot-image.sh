@@ -2,6 +2,7 @@
 # Disposable GitHub-runner fixtures only. No real host home/account/units.
 set -euo pipefail
 image=${1:?image required}
+: "${PI_WEB_PUBLISHED_MANIFEST:?published manifest fixture required}"
 repo=$(pwd)
 test "$(id -u)" != 0
 owner_uid=$(id -u) owner_gid=$(id -g)
@@ -92,6 +93,7 @@ stop
 podman run -d --name "$name" --network none --userns keep-id --user "$owner_uid:$owner_gid" \
   --security-opt no-new-privileges -v "$fresh:/data/pi-agent:nocopy" \
   -v "$work/host-home:/hostfixture:rw" -v "$repo/tests:/opt/image-tests:ro" \
+  -v "$PI_WEB_PUBLISHED_MANIFEST:/opt/published-preview.json:ro" \
   -e TZ=Asia/Taipei -e VIDEO_PIPELINE_ENABLED=false -e PI_WEB_PASSWORD=fixture-only-password "$image" >/dev/null
 podman exec "$name" node /opt/image-tests/preview-image-probe.mjs
 podman restart --time 15 "$name" >/dev/null

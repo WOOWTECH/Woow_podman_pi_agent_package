@@ -149,6 +149,11 @@ jobs:
           podman logs --tail 50 pi-web-check >&2
           exit 1
 
+      - name: Prepare verified published preview fixture
+        run: |
+          bash tests/fetch-published-preview.sh "$RUNNER_TEMP/published-preview"
+          echo "PI_WEB_PUBLISHED_MANIFEST=$RUNNER_TEMP/published-preview/published-manifest.json" >> "$GITHUB_ENV"
+
       - name: Offline paired plugins and Settings acceptance
         run: bash tests/connect-image.sh "$IMAGE:$ITAG"
 

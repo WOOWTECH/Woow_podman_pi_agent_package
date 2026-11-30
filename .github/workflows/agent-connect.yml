@@ -42,6 +42,11 @@ jobs:
           podman build --format=docker --build-arg VIDEO_TOOLS=${{ matrix.video }} -t localhost/connect-base:test -f Containerfile .
           test "$(podman run --rm --network none --entrypoint id localhost/connect-base:test -u)" != 0
           podman build --format=docker --build-arg BASE_IMAGE=localhost/connect-base:test -t localhost/connect-host:test -f Containerfile.host-control .
+      - name: Prepare verified published preview fixture
+        run: |
+          bash tests/fetch-published-preview.sh "$RUNNER_TEMP/published-preview"
+          echo "PI_WEB_PUBLISHED_MANIFEST=$RUNNER_TEMP/published-preview/published-manifest.json" >> "$GITHUB_ENV"
+
       - name: Actual image acceptance without network
         run: bash tests/connect-image.sh localhost/connect-host:test
       - name: Reject layers above 256 MiB

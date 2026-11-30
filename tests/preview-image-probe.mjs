@@ -5,6 +5,7 @@ import http from 'node:http';
 
 const base = '/usr/local/lib/node_modules/@agegr/pi-web/.next';
 const built = JSON.parse(fs.readFileSync(`${base}/prerender-manifest.image.json`));
+const published = JSON.parse(fs.readFileSync('/opt/published-preview.json'));
 const keys = ['previewModeId', 'previewModeSigningKey', 'previewModeEncryptionKey'];
 const state = '/hostfixture/preview-test-state.json';
 const previous = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state)) : null;
@@ -39,12 +40,13 @@ assert.equal(manifest.mode & 0o777, 0o600);
 const live = JSON.parse(fs.readFileSync(`${base}/prerender-manifest.json`));
 for (const key of keys) {
   assert.ok(typeof live.preview[key] === 'string' && live.preview[key].length === (key === 'previewModeId' ? 32 : 64));
-  assert.ok(live.preview[key] !== built.preview[key], `${key} differs from the published build`);
+  assert.ok(live.preview[key] !== built.preview[key], `${key} differs from the image build`);
+  assert.ok(live.preview[key] !== published.preview[key], `${key} differs from the published package`);
   if (previous) assert.ok(live.preview[key] !== previous[key], `${key} rotates across restart`);
 }
 // Positive control proves the request really reaches Next's revalidation path.
 assert.equal(await request(30142, { 'x-prerender-revalidate': live.preview.previewModeId }), 200, 'current ID exercises middleware bypass path');
-for (const old of [built.preview, ...(previous ? [previous] : [])]) {
+for (const old of [built.preview, published.preview, ...(previous ? [previous] : [])]) {
   const header = { 'x-prerender-revalidate': old.previewModeId };
   assert.equal(await request(30142, header), 401, 'stale ID cannot bypass Next authentication');
   assert.equal(await request(30142, { ...header, host: 'untrusted.invalid' }), 403, 'stale ID cannot bypass Next host validation');
