@@ -106,7 +106,7 @@ transport fixture and the actual mounted rootless Podman API. This fixture
 also starts a genuinely fresh explicit-owner volume twice. It does not
 exercise a real host's systemd user bus or upgrade units.
 
-Next startup keeps build artifacts image-owned. The immutable prerender manifest is copied to a private runtime directory and all three preview secrets rotate before each Next launch; rotation failure stops Pi Web. `.next/cache` links to
+Next startup keeps build artifacts image-owned. The immutable prerender manifest and Next 16.4's `server/preview-props.json` (the copy its `x-prerender-revalidate` check actually compares) are copied to a private runtime directory and all three preview secrets rotate in both files before each Next launch; rotation failure stops Pi Web. `.next/cache` links to
 a private container-local `/tmp/pi-web-next-cache`, created by the runtime
 UID. The migration smoke serves the root page/manifest/API and executes the
 installed Next FileSystemCache write/read path with disk flushing enabled,

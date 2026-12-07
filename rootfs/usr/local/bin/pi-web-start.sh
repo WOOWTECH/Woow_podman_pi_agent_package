@@ -31,7 +31,8 @@ umask 077
 mkdir -p /tmp/pi-web-next-cache
 node /usr/local/lib/pi-web/prepare-preview.mjs \
   /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json \
-  /tmp/pi-web-preview
+  /tmp/pi-web-preview \
+  /usr/local/lib/node_modules/@agegr/pi-web/.next/server/preview-props.image.json
 
 # shellcheck source=/dev/null
 source /usr/local/bin/pi-agent-env.sh

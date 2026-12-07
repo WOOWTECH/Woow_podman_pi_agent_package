@@ -105,6 +105,10 @@ RUN apt-get update \
 #     — but it is the first thing to suspect if a future proxy change breaks.
 #   - PI_WEB_PASSWORD now enables built-in Basic Auth (username "pi").
 #     Unused in this deployment; nginx and the network boundary are the control.
+# Preview-mode secrets (the x-prerender-revalidate proxy bypass): pi-web rotates them at every launch, but upstream only
+# rewrites .next/prerender-manifest.json. The Next 16.4.x pinned below reads them from .next/server/preview-props.json
+# instead, so that file is relocated into the private runtime directory and rotated with the same values
+# (patches/patch-preview-rotation.mjs). The build fails if the file is absent, rather than ship an unrotated ID.
 ARG PI_WEB_VERSION=0.12.0
 ARG PI_WEB_SOURCE_COMMIT=894e1a28dbeeb7b457c7712e495d975fe9927b89
 COPY patches/pi-web-source/ /opt/pi-web-source/
@@ -139,6 +143,9 @@ RUN set -euo pipefail; \
     node /opt/patches/patch-preview-rotation.mjs "$ROOT"; \
     mv "$ROOT/.next/prerender-manifest.json" "$ROOT/.next/prerender-manifest.image.json"; \
     ln -s /tmp/pi-web-preview/prerender-manifest.json "$ROOT/.next/prerender-manifest.json"; \
+    test -f "$ROOT/.next/server/preview-props.json"; \
+    mv "$ROOT/.next/server/preview-props.json" "$ROOT/.next/server/preview-props.image.json"; \
+    ln -s /tmp/pi-web-preview/preview-props.json "$ROOT/.next/server/preview-props.json"; \
     ln -s "$ROOT" "$RUNTIME_ROOT"; \
     ln -s ../lib/node_modules/@agegr/pi-web/bin/pi-web.js /opt/piweb/bin/pi-web; \
     rm -rf /tmp/npm-cache
