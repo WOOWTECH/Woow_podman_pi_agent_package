@@ -2,6 +2,7 @@
 # Disposable GitHub-runner fixtures only. No real host home/account/units.
 set -euo pipefail
 image=${1:?image required}
+: "${PI_WEB_PUBLISHED_MANIFEST:?published manifest fixture required}"
 repo=$(pwd)
 test "$(id -u)" != 0
 owner_uid=$(id -u) owner_gid=$(id -g)
@@ -54,7 +55,7 @@ start() {
     -v "$repo/tests:/opt/image-tests:ro" \
     -e CONTAINER_HOST=unix:///run/host/podman.sock -e HOST_HOME=/hostfixture \
     -e PATH="$runtime_path" \
-    -e VIDEO_PIPELINE_ENABLED=false -e EXPECT_UID="$owner_uid" -e EXPECT_GID="$owner_gid" "$image" >/dev/null
+    -e TZ=Asia/Taipei -e VIDEO_PIPELINE_ENABLED=false -e EXPECT_UID="$owner_uid" -e EXPECT_GID="$owner_gid" "$image" >/dev/null
   podman exec "$name" node --input-type=module -e '
     for(let i=0;i<90;i++){try{if((await fetch("http://127.0.0.1:30141/api/home")).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,1000))}process.exit(1);'
   podman exec "$name" node /opt/image-tests/nonroot-volume-probe.mjs "${2:-legacy}"
@@ -86,4 +87,28 @@ start "$fresh" fresh
 stop
 start "$fresh" fresh
 stop
+# Exercise the live Next bypass boundary with a synthetic password and both the
+# public build ID and the prior process's ID. Restart the same container so its
+# /tmp persists; the probe stores its state only in the disposable fixture home.
+podman run -d --name "$name" --network none --userns keep-id --user "$owner_uid:$owner_gid" \
+  --security-opt no-new-privileges -v "$fresh:/data/pi-agent:nocopy" \
+  -v "$work/host-home:/hostfixture:rw" -v "$repo/tests:/opt/image-tests:ro" \
+  -v "$PI_WEB_PUBLISHED_MANIFEST:/opt/published-preview.json:ro" \
+  -e TZ=Asia/Taipei -e VIDEO_PIPELINE_ENABLED=false -e PI_WEB_PASSWORD=fixture-only-password "$image" >/dev/null
+podman exec "$name" node /opt/image-tests/preview-image-probe.mjs
+podman restart --time 15 "$name" >/dev/null
+podman exec "$name" node /opt/image-tests/preview-image-probe.mjs
+stop
+# A writable manifest prepared successfully but subsequently made read-only
+# must make the real upstream launcher exit before spawning Next.
+if podman run --rm --network none --userns keep-id --user "$owner_uid:$owner_gid" \
+  --security-opt no-new-privileges --entrypoint /usr/bin/tini "$image" -- bash -c '
+    node /usr/local/lib/pi-web/prepare-preview.mjs /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json /tmp/pi-web-preview /usr/local/lib/node_modules/@agegr/pi-web/.next/server/preview-props.image.json
+    chmod 500 /tmp/pi-web-preview
+    exec /usr/local/bin/pi-web
+  ' >"$work/rotation-failure.log" 2>&1; then
+  echo 'FAIL launcher accepted an unwritable preview manifest' >&2
+  exit 1
+fi
+grep -q 'could not rotate pi-web' "$work/rotation-failure.log"
 echo 'PASS actual legacy-root to keep-id startup/restart, unchanged original file ownership/modes/bytes, shipped backup export, restore import and ownership rollback.'

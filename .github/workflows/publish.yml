@@ -6,7 +6,7 @@
 #   <tag>       full image (VIDEO_TOOLS=1)
 #   <tag>-slim  PI_VIDEO_TOOLS=false image (VIDEO_TOOLS=0), as install.sh names it
 #
-# Trigger: push a git tag equal to the quadlet's image tag, e.g. `git tag 0.12.0-r8`.
+# Trigger: push a git tag equal to the quadlet's image tag, e.g. `git tag 0.12.0-r9`.
 # A tag already on GHCR is never overwritten; bump -rN instead. On a pull request the
 # same build and checks run without pushing, so the arm64 build is proven before merge.
 # quadlet-ci.yml is vendored and checksummed, so this lives in its own file.
@@ -148,6 +148,11 @@ jobs:
           done
           podman logs --tail 50 pi-web-check >&2
           exit 1
+
+      - name: Prepare verified published preview fixture
+        run: |
+          bash tests/fetch-published-preview.sh "$RUNNER_TEMP/published-preview"
+          echo "PI_WEB_PUBLISHED_MANIFEST=$RUNNER_TEMP/published-preview/published-manifest.json" >> "$GITHUB_ENV"
 
       - name: Offline paired plugins and Settings acceptance
         run: bash tests/connect-image.sh "$IMAGE:$ITAG"
