@@ -18,4 +18,7 @@ podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node --test /opt/image-tests/connect-login-contract.test.mjs
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node /opt/image-tests/claude-provider-uid-smoke.mjs
+# Agent Connect starts from the root-owned image runtime as this nonroot UID and pairs (shape only, no link kept).
+podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
+  -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node /opt/image-tests/paseo-pair-smoke.mjs
 bash tests/nonroot-image.sh "$image"

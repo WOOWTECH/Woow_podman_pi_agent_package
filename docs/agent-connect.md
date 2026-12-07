@@ -91,6 +91,29 @@ non-writable image artifacts before layer splitting. A build check runs its
 unchanged runtimeReady validation as UID/GID 1001. This does not chmod any
 user data or relax the plugin's path/hash/receipt checks.
 
+The image runtime stays owned by root, but Agent Connect must own the runtime
+directory it is given: every start chmods it and its release directory to 0700
+and rewrites the release receipt, and only an owner may chmod. Given the image
+runtime itself, a nonroot UID therefore fails with EPERM (phase error, no
+pairing link). Unless `PI_PASEO_RUNTIME_DIR` names a runtime or a runtime saved
+in the home still serves the plugin, the launcher instead hands the plugin a
+private shadow of the image release, `$TMPDIR/pi-paseo-runtime-<uid>`, rebuilt
+at each start: real 0700 directories and byte copies for exactly what the
+plugin checks without following links (the receipt, the PID-lock, brand and
+builtin-registry patches and the Tasks builtin, about 5 MB), and absolute links
+to the image release for everything else. A shadow path that is a link, owned
+by another UID or open to group/other is refused, and the plugin's own
+runtimeReady must accept a new shadow before it replaces the previous one;
+otherwise the launcher passes the image runtime and the plugin reports the
+error as before. Node resolves the linked packages to their real paths, so the
+CLI and daemon execute the verified image files. Nothing under `/opt` is
+written, chmodded or downloaded. The image build runs the same choice,
+privateDirectory and markRuntimeReady as UID/GID 1001.
+`tests/paseo-pair-smoke.mjs` starts the real entrypoint offline as the runner's
+UID and requires a pairing link shaped `<origin>/#offer=<base64url>` after a
+start, a Settings stop/start and a cold restart. It never prints or keeps the
+link.
+
 Official Paseo 0.18.1's Claude provider advertises permission-mode switching
 to the SDK even in default mode; Claude CLI 2.1.296 rejects this when UID is
 0. Neither the official server nor that guard is changed. Startup refuses
