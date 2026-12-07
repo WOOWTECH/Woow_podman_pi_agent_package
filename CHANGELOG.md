@@ -4,6 +4,7 @@
 
 - Rotate all Pi Web preview secrets at every launch in a private nonroot-writable runtime manifest; refuse to start if rotation fails. Keep built files immutable and the Next cache private.
 - Rotate `.next/server/preview-props.json` together with the prerender manifest. The Next 16.4.6 pinned for r8 reads its preview secrets from that second file, so upstream's manifest-only rotation left the public build-time ID able to bypass the proxy's password and Host/Origin checks. The file is relocated into the private runtime directory, rewritten with the same fresh secrets, and the build and launcher both fail closed if it is missing or cannot be rewritten.
+- Unblock the dependency audit gate: newly published advisories for `cross-spawn` (7.0.0–7.1.0, critical) and `ws` (up to 8.22.2, high) failed `npm audit --audit-level=high` on the pinned Pi Web 0.12.0 tree during the image build. The pinned source patch now resolves `ws` to 8.23.1 and forces `cross-spawn` 7.1.2 through an npm `overrides` entry (the Pi coding agent and MCP packages pin 7.0.6 exactly); nothing else in the dependency tree moves.
 - Preserve TZ for Node and command-line tools without attempting to write root-owned /etc files.
 
 ## 0.12.0-r8
