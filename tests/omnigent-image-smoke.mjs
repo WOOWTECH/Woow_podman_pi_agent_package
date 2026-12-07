@@ -91,7 +91,8 @@ try {
   // This smoke intentionally invokes the inner launcher instead of the image
   // entrypoint, so perform the same private manifest preparation first.
   const previewInit = spawnSync(process.execPath, ['/usr/local/lib/pi-web/prepare-preview.mjs',
-    '/usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json', '/tmp/pi-web-preview'],
+    '/usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json', '/tmp/pi-web-preview',
+    '/usr/local/lib/node_modules/@agegr/pi-web/.next/server/preview-props.image.json'],
   { env: process.env, encoding: 'utf8', timeout: 15000 });
   assert.equal(previewInit.status, 0, previewInit.stderr);
   child = spawn(process.execPath, ['/usr/local/lib/pi-paseo-ha/launch.mjs'], {

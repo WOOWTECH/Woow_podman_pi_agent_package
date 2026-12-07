@@ -103,7 +103,7 @@ stop
 # must make the real upstream launcher exit before spawning Next.
 if podman run --rm --network none --userns keep-id --user "$owner_uid:$owner_gid" \
   --security-opt no-new-privileges --entrypoint /usr/bin/tini "$image" -- bash -c '
-    node /usr/local/lib/pi-web/prepare-preview.mjs /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json /tmp/pi-web-preview
+    node /usr/local/lib/pi-web/prepare-preview.mjs /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json /tmp/pi-web-preview /usr/local/lib/node_modules/@agegr/pi-web/.next/server/preview-props.image.json
     chmod 500 /tmp/pi-web-preview
     exec /usr/local/bin/pi-web
   ' >"$work/rotation-failure.log" 2>&1; then
