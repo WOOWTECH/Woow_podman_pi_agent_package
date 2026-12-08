@@ -110,9 +110,10 @@ CLI and daemon execute the verified image files. Nothing under `/opt` is
 written, chmodded or downloaded. The image build runs the same choice,
 privateDirectory and markRuntimeReady as UID/GID 1001.
 The leading dot keeps the shadow out of a `rm -rf /tmp/*` in the terminal. If
-it is removed anyway while the container runs, Agent Connect cannot start
-again (the plugin would try to reinstall into it) until the container is
-restarted, which rebuilds it.
+it is removed anyway while the container runs, Agent Connect stops working
+until the container is restarted, which rebuilds it: pairing and Stop fail at
+once, and Start makes the plugin retry installing the runtime into the shadow
+(`npm ci`, which downloads the whole runtime when the network is reachable).
 `tests/paseo-pair-smoke.mjs` starts the real entrypoint offline as the runner's
 UID and requires a pairing link shaped `<origin>/#offer=<base64url>` after a
 start, a Settings stop/start and a cold restart. It never prints or keeps the

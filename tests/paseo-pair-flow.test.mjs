@@ -26,7 +26,9 @@ function bridge({ phases = [{ phase: 'running', running: true, reachable: true }
   return { request, calls };
 }
 let now = 0;
-const clock = { now: () => now, sleep: async ms => { now += ms; } };
+// The fake clock and bridge only resolve microtasks, so a waitReady that never gives up would never let a node:test
+// timeout fire; past a fake day the clock throws instead, and the test fails with that message.
+const clock = { now: () => now, sleep: async ms => { now += ms; if (now > 86400000) throw new Error('fake clock passed a day: waitReady never gives up'); } };
 /** True when a value carries the offer, or any `#offer=` followed by offer characters (the message's own
  * `<origin>/#offer=<base64url>` template is not a link). */
 const leaks = value => { const text = JSON.stringify(value) ?? ''; return text.includes(OFFER) || /#offer=[A-Za-z0-9_-]/.test(text); };
@@ -45,8 +47,7 @@ test('a service that comes up and a link of the right shape pass, and only the s
   assert.equal(await stopService(b.request, result.headers), 'disabled');
 });
 
-// A broken timeout in waitReady must fail this test, not hang the CI job.
-test('a service stuck in phase error fails as the page shows it, and asking anyway is refused by the bridge', { timeout: 10000 }, async () => {
+test('a service stuck in phase error fails as the page shows it, and asking anyway is refused by the bridge', async () => {
   const b = bridge({ phases: [{ phase: 'installing' }, { phase: 'error' }], pairStatus: 503 });
   await assert.rejects(startAndPair(b.request, { ...clock }), /never became ready: phase=error running=false reachable=false/);
   assert.equal(b.calls.some(call => call.body?.action === 'pair'), false, 'no pairing is attempted for a service that is not ready');
