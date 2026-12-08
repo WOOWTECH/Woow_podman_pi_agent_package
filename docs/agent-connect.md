@@ -97,7 +97,7 @@ and rewrites the release receipt, and only an owner may chmod. Given the image
 runtime itself, a nonroot UID therefore fails with EPERM (phase error, no
 pairing link). Unless `PI_PASEO_RUNTIME_DIR` names a runtime or a runtime saved
 in the home still serves the plugin, the launcher instead hands the plugin a
-private shadow of the image release, `$TMPDIR/pi-paseo-runtime-<uid>`, rebuilt
+private shadow of the image release, `$TMPDIR/.pi-paseo-runtime-<uid>`, rebuilt
 at each start: real 0700 directories and byte copies for exactly what the
 plugin checks without following links (the receipt, the PID-lock, brand and
 builtin-registry patches and the Tasks builtin, about 5 MB), and absolute links
@@ -109,6 +109,10 @@ error as before. Node resolves the linked packages to their real paths, so the
 CLI and daemon execute the verified image files. Nothing under `/opt` is
 written, chmodded or downloaded. The image build runs the same choice,
 privateDirectory and markRuntimeReady as UID/GID 1001.
+The leading dot keeps the shadow out of a `rm -rf /tmp/*` in the terminal. If
+it is removed anyway while the container runs, Agent Connect cannot start
+again (the plugin would try to reinstall into it) until the container is
+restarted, which rebuilds it.
 `tests/paseo-pair-smoke.mjs` starts the real entrypoint offline as the runner's
 UID and requires a pairing link shaped `<origin>/#offer=<base64url>` after a
 start, a Settings stop/start and a cold restart. It never prints or keeps the

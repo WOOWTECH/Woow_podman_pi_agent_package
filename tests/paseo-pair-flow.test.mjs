@@ -45,7 +45,8 @@ test('a service that comes up and a link of the right shape pass, and only the s
   assert.equal(await stopService(b.request, result.headers), 'disabled');
 });
 
-test('a service stuck in phase error fails as the page shows it, and asking anyway is refused by the bridge', async () => {
+// A broken timeout in waitReady must fail this test, not hang the CI job.
+test('a service stuck in phase error fails as the page shows it, and asking anyway is refused by the bridge', { timeout: 10000 }, async () => {
   const b = bridge({ phases: [{ phase: 'installing' }, { phase: 'error' }], pairStatus: 503 });
   await assert.rejects(startAndPair(b.request, { ...clock }), /never became ready: phase=error running=false reachable=false/);
   assert.equal(b.calls.some(call => call.body?.action === 'pair'), false, 'no pairing is attempted for a service that is not ready');

@@ -132,7 +132,7 @@ function world(t, { revision = CURRENT, link = false } = {}) {
 
 test('the bundled runtime the shadow stands for is the image\'s', () => {
   assert.equal(BUNDLED_RUNTIME, '/opt/woow/paseo-runtime');
-  assert.equal(shadowRoot({ tmp: '/tmp', uid: 1001 }), '/tmp/pi-paseo-runtime-1001');
+  assert.equal(shadowRoot({ tmp: '/tmp', uid: 1001 }), '/tmp/.pi-paseo-runtime-1001', 'dot-named: `rm -rf /tmp/*` leaves it alone');
 });
 
 test('a UID that does not own the image runtime gets a private shadow the plugin accepts, and the image runtime is not touched', async t => {

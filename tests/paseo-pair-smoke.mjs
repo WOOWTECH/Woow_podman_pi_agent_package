@@ -37,7 +37,7 @@ const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('h
 const before = { tree: fingerprint('/opt/woow'), receipt: sha(receipt) };
 
 // The same /tmp across a container restart can hold an older image's shadow, with a link that must not be followed.
-const shadow = path.join(os.tmpdir(), `pi-paseo-runtime-${uid}`);
+const shadow = path.join(os.tmpdir(), `.pi-paseo-runtime-${uid}`);
 const victim = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-victim-')); fs.writeFileSync(path.join(victim, 'keep'), 'keep');
 fs.mkdirSync(path.join(shadow, 'releases/0.17.5-r4-8664f2c3f8f5/node_modules'), { recursive: true, mode: 0o700 }); fs.chmodSync(shadow, 0o700);
 fs.symlinkSync(victim, path.join(shadow, 'releases/0.17.5-r4-8664f2c3f8f5/node_modules/escape'));
@@ -103,7 +103,9 @@ try {
   assert.ok(fs.lstatSync(path.join(shadow, 'releases', revision, '.pi-paseo-runtime.json')).isFile());
   assert.deepEqual(fs.readdirSync(victim), ['keep'], 'removing the old shadow followed no link');
   assert.deepEqual([state().phase, state().lastError ?? null], ['running', null]);
-  assert.match(logs, new RegExp(`Agent Connect runtime: ${shadow.replaceAll('/', '\\/')} \\(private, links to the image runtime ${revision}\\)`));
+  // assert.ok, not assert.match: a failing match would print the captured entrypoint output.
+  assert.ok(new RegExp(`Agent Connect runtime: ${shadow.replaceAll('/', '\\/').replaceAll('.', '\\.')} \\(private, links to the image runtime ${revision}\\)`).test(logs),
+    'the launcher logged the private shadow it handed to Agent Connect');
   // Stop and start from the page.
   const headers = await openSettings(request);
   assert.equal(await stopService(request, headers), 'disabled');
@@ -116,7 +118,7 @@ try {
   shapes.push(await pairShape(request, again));
   assert.equal(await stopService(request, again), 'disabled');
   await stop({ everything: true });
-  assert.doesNotMatch(logs, /Agent Connect runtime: no private copy/, 'no start fell back to the root-owned image runtime');
+  assert.ok(!/Agent Connect runtime: no private copy/.test(logs), 'no start fell back to the root-owned image runtime');
   assert.deepEqual(fingerprint('/opt/woow'), before.tree, 'nothing under /opt/woow was written, chmodded or moved');
   assert.equal(sha(receipt), before.receipt);
   console.log(`PASS offline Agent Connect as UID ${uid}: root-owned image runtime through the launcher's private shadow, ${shapes.length} pairing links of shape ${[...new Set(shapes.map(shape => `${shape.origin}/#offer=<base64url>`))].join(', ')} (start, page stop/start, cold restart), /opt unchanged.`);

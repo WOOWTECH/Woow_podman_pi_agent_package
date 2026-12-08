@@ -10,7 +10,9 @@ import { pathToFileURL } from 'node:url';
 // needs ownership, whatever the mode bits say, so a root-owned runtime fails with EPERM: phase "error", no pairing link.
 //
 // The shadow is a small runtime directory of the running UID in the container's private temporary directory:
-//   <tmp>/pi-paseo-runtime-<uid>/releases/<revision>/
+//   <tmp>/.pi-paseo-runtime-<uid>/releases/<revision>/
+// The leading dot keeps it out of a `rm -rf /tmp/*` run in the terminal or by an agent with the same UID. If it is
+// removed anyway while the service runs, Agent Connect cannot start again until the launcher restarts and rebuilds it.
 // It holds real directories and real copies for exactly what the plugin verifies with its no-link check (state.mjs
 // assertSafePath rejects a link in any path component, the leaf included), and an absolute link into the image's
 // release for every other entry. The plugin accepts it as a ready release it owns. Nothing under /opt is written,
@@ -40,9 +42,9 @@ const parents = file => { const dirs = []; for (let dir = path.posix.dirname(fil
 const REAL_DIRECTORIES = new Set([...SHADOW_FILES, ...SHADOW_TREES].flatMap(parents));
 const COPIED_FILES = new Set(SHADOW_FILES), COPIED_TREES = new Set(SHADOW_TREES);
 
-/** <tmp>/pi-paseo-runtime-<uid>: one per UID, so another UID's leftover is never mistaken for it. */
+/** <tmp>/.pi-paseo-runtime-<uid>: one per UID, so another UID's leftover is never mistaken for it. */
 export function shadowRoot({ tmp = os.tmpdir(), uid = process.getuid() } = {}) {
-  return path.join(path.resolve(tmp), `pi-paseo-runtime-${uid}`);
+  return path.join(path.resolve(tmp), `.pi-paseo-runtime-${uid}`);
 }
 
 /** Creates the shadow root, or accepts an existing one only if it is a real directory of `uid` that nobody else can use. */
