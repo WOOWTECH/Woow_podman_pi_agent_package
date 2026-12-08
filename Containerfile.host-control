@@ -9,7 +9,7 @@
 # and publishes only the result, as ghcr.io/woowtech/woow-podman-pi-agent-host.
 #
 # BUILD WITH --format=docker, like the base: see the note in ./Containerfile.
-ARG BASE_IMAGE=localhost/woow-podman-pi-agent:0.12.0-r9
+ARG BASE_IMAGE=localhost/woow-podman-pi-agent:0.12.0-r10
 FROM ${BASE_IMAGE}
 
 USER root
