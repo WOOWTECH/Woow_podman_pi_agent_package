@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { usableRuntimeDir } from './runtime-shadow.mjs';
 
 /** The runtime the image carries: installed, patched and verified when the image was built. */
 export const BUNDLED_RUNTIME = '/opt/woow/paseo-runtime';
@@ -29,4 +30,17 @@ export async function chooseRuntimeDir({ home, pluginRoot, bundled = BUNDLED_RUN
     if (layout.runtimeReady({ runtimeDir: bundled })) return bundled;
   } catch { /* the plugin cannot say: keep what the launcher always did */ }
   return saved;
+}
+
+/**
+ * What the launcher hands the plugin when the operator names no runtime: the directory chooseRuntimeDir picks, made
+ * usable by the running UID. The image's runtime belongs to root, and the plugin must own the runtime directory it is
+ * given, so for the image's runtime that is a private shadow in the container's temporary directory that links to it
+ * (runtime-shadow.mjs). A saved runtime in the home directory is used as it is. `tmp`, `uid` and `owner` are for tests.
+ */
+export async function launcherRuntimeDir({ home, pluginRoot, bundled = BUNDLED_RUNTIME, tmp, uid, owner, log }) {
+  let root;
+  const once = () => (root ??= Promise.resolve().then(pluginRoot));
+  const dir = await chooseRuntimeDir({ home, pluginRoot: once, bundled });
+  return usableRuntimeDir(dir, { pluginRoot: once, bundled, tmp, uid, owner, log });
 }

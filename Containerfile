@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r9 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r10 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -403,6 +403,19 @@ RUN ln -s /usr/local/lib/node_modules/@agegr/pi-web/node_modules /opt/woow/pi-pa
     && ln -s /opt/woow/pi-paseo-plugin/bin/cli.mjs /usr/local/bin/pi-paseo
 
 COPY rootfs/ /
+
+# Agent Connect must own the runtime directory it is given: every start chmods it and the release directory and
+# replaces the release receipt, and chmod needs ownership. The image runtime stays root's; the launcher gives a nonroot
+# UID a private shadow in its temporary directory that links to it (rootfs/usr/local/lib/pi-paseo-ha/runtime-shadow.mjs).
+# Checked as a UID that owns nothing here: the launcher's choice is that shadow, the plugin accepts it, and the two
+# calls that failed with EPERM succeed on it. That UID cannot write to /opt; nothing of the check stays in the layer.
+RUN CHECK_TMP="$(mktemp -d)" && CHECK_HOME="$(mktemp -d)" \
+    && chown 1001:1001 "${CHECK_TMP}" "${CHECK_HOME}" \
+    && setpriv --reuid=1001 --regid=1001 --clear-groups -- env HOME="${CHECK_HOME}" node --input-type=module -e \
+       'const tmp=process.argv[1]; const {launcherRuntimeDir}=await import("/usr/local/lib/pi-paseo-ha/runtime-dir.mjs"); const state=await import("/opt/woow/pi-paseo-plugin/src/state.mjs"); const layout=await import("/opt/woow/pi-paseo-plugin/src/runtime-layout.mjs"); \
+        const dir=await launcherRuntimeDir({home:process.env.HOME,pluginRoot:async()=>"/opt/woow/pi-paseo-plugin",tmp}); if(!dir.startsWith(tmp+"/"))throw new Error("Agent Connect would get the root-owned image runtime: "+dir); \
+        state.privateDirectory(dir); layout.markRuntimeReady({runtimeDir:dir}); if(!layout.runtimeReady({runtimeDir:dir}))throw new Error("Agent Connect does not accept the private runtime");' "${CHECK_TMP}" \
+    && rm -rf "${CHECK_TMP}" "${CHECK_HOME}"
 
 # /usr/local/bin/claude and /usr/local/bin/codex are wrappers from rootfs that
 # refresh the shared Pi Web MCP/skills state and then exec these pinned

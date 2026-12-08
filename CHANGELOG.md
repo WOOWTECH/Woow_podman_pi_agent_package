@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0-r10
+
+- Start Agent Connect as the nonroot container UID. The image's Paseo runtime belongs to root, and Agent Connect 0.1.28 chmods the runtime and release directories it is given and rewrites the release receipt at every start, so in r9 it failed with EPERM (phase error, no pairing link) under the rootless Quadlet's keep-id UID; r9's image acceptance never checked that it started. The launcher now hands the plugin a private per-UID shadow of the image release, `$TMPDIR/.pi-paseo-runtime-<uid>`: real copies of exactly the files the plugin checks, links to the image release for everything else, accepted by the plugin's own `runtimeReady` before use. Nothing under `/opt` is changed, and nothing is downloaded unless the shadow is deleted while the container runs (see `docs/agent-connect.md`); an explicit `PI_PASEO_RUNTIME_DIR`, a runtime saved in the home directory, root, or a UID that owns the runtime keep the previous behaviour.
+- The image build runs the same runtime choice as UID 1001, and the offline image acceptance starts the real entrypoint as the runner's UID and requires a pairing link of the right shape after a start, a Settings stop/start and a cold restart, without printing or keeping the link.
+
 ## 0.12.0-r9
 
 - Rotate all Pi Web preview secrets at every launch in a private nonroot-writable runtime manifest; refuse to start if rotation fails. Keep built files immutable and the Next cache private.
