@@ -140,9 +140,10 @@ settings above (timezone, log level, extra environment variables, full video
 tools image) and offers the one-shot 「重設影片工具」 (reset video tools) action.
 The page runs `scripts/settings.py` (the WOOWTECH app settings engine, protocol
 v2, fields in `config/settings.json`) as this account: it edits the env file,
-then re-runs `install.sh` in the background (timezone, log level, video tools)
-or only restarts pi-web (extra variables); a pi-web the owner stopped is not
-started. Every `install.sh` run records this checkout in
+then re-runs `install.sh` in the background (timezone, log level, video tools;
+like a manual re-run, that restarts pi-web) or only restarts a running pi-web
+(extra variables; a stopped pi-web stays stopped and reads them when it is next
+started). Every `install.sh` run records this checkout in
 `~/.config/pi-agent/package-dir`, which is how Cockpit finds the package.
 
 Everything account-specific in the unit uses systemd specifiers: `%h` for the

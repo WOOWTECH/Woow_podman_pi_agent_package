@@ -95,7 +95,7 @@ Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r10`），釘�
 
 額外的環境變數（proxy 設定、provider baseURL 覆寫、Playwright 下載鏡像等）寫在 `~/.config/pi-agent/pi-agent-extra.env`，每行一個 `KEY=value`：pi-web 的 unit 以 `EnvironmentFile=` 讀它，改完 `systemctl --user restart pi-web` 就生效，不用重跑安裝程式。`install.sh` 會在檔案不存在時建立一個空的（權限 0600；檔案不存在時 Podman 無法啟動容器）。unit 自己用 `Environment=` 設定的變數優先，寫在這裡也不會生效。AI 供應商的金鑰請在 pi-web 的 Models 頁設定，不要放在這裡。
 
-**Cockpit 設定頁。** Cockpit「工具 → 應用軟體 → Pi Agent → 設定」可以直接改上面這些項目（時區、記錄等級、額外環境變數、影片工具完整版），也有「重設影片工具（一次性）」維護按鈕。頁面透過 `scripts/settings.py`（WOOWTECH 應用設定引擎，協定 v2；欄位定義在 `config/settings.json`）以這個帳號的身分執行：改 env 檔之後，在背景重跑 `install.sh`（時區、記錄等級、影片工具），或只重新啟動 pi-web（額外環境變數）；使用者停止的 pi-web 不會被啟動。`install.sh` 每次執行都會把這個 checkout 的路徑寫進 `~/.config/pi-agent/package-dir`，Cockpit 靠它找到套件。
+**Cockpit 設定頁。** Cockpit「工具 → 應用軟體 → Pi Agent → 設定」可以直接改上面這些項目（時區、記錄等級、額外環境變數、影片工具完整版），也有「重設影片工具（一次性）」維護按鈕。頁面透過 `scripts/settings.py`（WOOWTECH 應用設定引擎，協定 v2；欄位定義在 `config/settings.json`）以這個帳號的身分執行：改 env 檔之後，在背景重跑 `install.sh`（時區、記錄等級、影片工具；和手動重跑一樣會重新啟動 pi-web），或只重新啟動正在執行的 pi-web（額外環境變數；停止中的 pi-web 不會被啟動，下次啟動時生效）。`install.sh` 每次執行都會把這個 checkout 的路徑寫進 `~/.config/pi-agent/package-dir`，Cockpit 靠它找到套件。
 
 Unit 裡所有跟帳號有關的路徑都用 systemd specifier：`%h` 是家目錄、`%t` 是 `XDG_RUNTIME_DIR`。同一份 unit 適用任何使用者與 uid，不需要手動修改。
 
