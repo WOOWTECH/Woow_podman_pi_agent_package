@@ -145,7 +145,7 @@ if [ "${PI_VIDEO_TOOLS_BUILT:-1}" != "1" ]; then
 elif [ "${VIDEO_PIPELINE_ENABLED:-true}" = "true" ]; then
   [ -f "${DATA}/.video-tools-installed" ] && ok "bootstrap sentinel present" || bad "sentinel missing — still installing, or it failed (see logs)"
   # bin/python3 survives a failed ensurepip, so its existence proves nothing.
-  if "${DATA}/venv/bin/python3" -c 'import ensurepip' >/dev/null 2>&1; then ok "venv usable"; else bad "venv present but broken (ensurepip missing) — rebuild with RESET_VIDEO_TOOLS=true"; fi
+  if "${DATA}/venv/bin/python3" -c 'import ensurepip' >/dev/null 2>&1; then ok "venv usable"; else bad "venv present but broken (ensurepip missing) — rebuild it: scripts/reset-video-tools.sh on the host"; fi
   command -v ffmpeg >/dev/null && ok "ffmpeg — $(ffmpeg -version 2>&1 | head -1 | cut -d' ' -f1-3)" || bad "ffmpeg missing"
   [ -d "${DATA}/playwright-cache" ] && ok "playwright cache — $(du -sh "${DATA}/playwright-cache" 2>/dev/null | cut -f1)" || bad "playwright cache missing"
 else

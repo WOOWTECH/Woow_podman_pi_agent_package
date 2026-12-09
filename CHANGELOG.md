@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Package scripts and units only: nothing under `Containerfile`, `rootfs/` or `patches/` changed, so the image stays `0.12.0-r10` and no host rebuilds it. `git pull && scripts/upgrade.sh` re-renders the unit and restarts pi-web once.
+
+- Cockpit settings page (Tools → Applications → Pi Agent → Settings), aligned with the Home Assistant add-on and PaaS: `scripts/settings.py` runs the vendored WOOWTECH app settings engine 2.0.1 (`scripts/lib/woow_app_settings.py`, protocol v2) over `config/settings.json`: time zone (`PI_TZ`), log level, extra environment variables and the full or slim video tools image, plus the one-shot reset of the video tools. `install.sh` records the checkout in `~/.config/pi-agent/package-dir` on every run so that Cockpit finds it.
+- `PI_LOG_LEVEL` (`error`, `warn`, `info`, `debug`) renders the unit's `LOG_LEVEL`, which was fixed at `info`; an env file without the key keeps `info`.
+- `~/.config/pi-agent/pi-agent-extra.env`: extra `KEY=value` variables for pi-web through the unit's `EnvironmentFile=`, applied by a restart. `install.sh` creates it empty (mode 0600).
+- `scripts/reset-video-tools.sh` replaces the manual "set `RESET_VIDEO_TOOLS=true` in the installed unit, restart, run `install.sh`" procedure: one start with the switch on, and the installed unit goes back to the bytes `install.sh` wrote as soon as the restart returns, on every way out (a cleanup hook; a run killed outright is repaired by the next run or by `install.sh`). A stopped pi-web is not started, and the slim image is refused.
+- CI: `.github/workflows/app-settings.yml` runs `tests/app-settings.sh` (engine hash, manifest, get/apply/action/doc against PATH shims; `env_vars` refuses every name the unit sets) and `tests/reset-video-tools.sh` (success, failed and silent restarts, SIGTERM). `tests/dryrun.local.sh` checks the rendered `--env-file %h/...` and `LOG_LEVEL`, with a new `log-debug.env` fixture.
+
 ## 0.12.0-r10
 
 - Start Agent Connect as the nonroot container UID. The image's Paseo runtime belongs to root, and Agent Connect 0.1.28 chmods the runtime and release directories it is given and rewrites the release receipt at every start, so in r9 it failed with EPERM (phase error, no pairing link) under the rootless Quadlet's keep-id UID; r9's image acceptance never checked that it started. The launcher now hands the plugin a private per-UID shadow of the image release, `$TMPDIR/.pi-paseo-runtime-<uid>`: real copies of exactly the files the plugin checks, links to the image release for everything else, accepted by the plugin's own `runtimeReady` before use. Nothing under `/opt` is changed, and nothing is downloaded unless the shadow is deleted while the container runs (see `docs/agent-connect.md`); an explicit `PI_PASEO_RUNTIME_DIR`, a runtime saved in the home directory, root, or a UID that owns the runtime keep the previous behaviour.

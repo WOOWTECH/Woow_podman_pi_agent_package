@@ -90,7 +90,12 @@ Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r10`），釘�
 | Key | 預設 | 作用 |
 |---|---|---|
 | `PI_TZ` | `Asia/Taipei` | 容器時區（`Environment=TZ=`） |
+| `PI_LOG_LEVEL` | `info` | pi-web 的記錄等級，渲染成 `Environment=LOG_LEVEL=`：`error`、`warn`、`info`、`debug`（同 HA 外掛的 `log_level`、PaaS 的 `logLevel`）。舊的 env 檔沒有這個鍵時維持 `info` |
 | `PI_VIDEO_TOOLS` | `true` | `false` 會建精簡映像（`--build-arg VIDEO_TOOLS=0`，約 700MB，沒有 ffmpeg / Chromium 函式庫 / CJK 字型 / rclone），tag 加上 `…-slim`，並設 `VIDEO_PIPELINE_ENABLED=false` |
+
+額外的環境變數（proxy 設定、provider baseURL 覆寫、Playwright 下載鏡像等）寫在 `~/.config/pi-agent/pi-agent-extra.env`，每行一個 `KEY=value`：pi-web 的 unit 以 `EnvironmentFile=` 讀它，改完 `systemctl --user restart pi-web` 就生效，不用重跑安裝程式。`install.sh` 會在檔案不存在時建立一個空的（權限 0600；檔案不存在時 Podman 無法啟動容器）。unit 自己用 `Environment=` 設定的變數優先，寫在這裡也不會生效。AI 供應商的金鑰請在 pi-web 的 Models 頁設定，不要放在這裡。
+
+**Cockpit 設定頁。** Cockpit「工具 → 應用軟體 → Pi Agent → 設定」可以直接改上面這些項目（時區、記錄等級、額外環境變數、影片工具完整版），也有「重設影片工具（一次性）」維護按鈕。頁面透過 `scripts/settings.py`（WOOWTECH 應用設定引擎，協定 v2；欄位定義在 `config/settings.json`）以這個帳號的身分執行：改 env 檔之後，在背景重跑 `install.sh`（時區、記錄等級、影片工具），或只重新啟動 pi-web（額外環境變數）；使用者停止的 pi-web 不會被啟動。`install.sh` 每次執行都會把這個 checkout 的路徑寫進 `~/.config/pi-agent/package-dir`，Cockpit 靠它找到套件。
 
 Unit 裡所有跟帳號有關的路徑都用 systemd specifier：`%h` 是家目錄、`%t` 是 `XDG_RUNTIME_DIR`。同一份 unit 適用任何使用者與 uid，不需要手動修改。
 
@@ -160,6 +165,7 @@ cd Woow_podman_pi_agent_package && git pull
 Containerfile              debian:bookworm-slim + Node 22 + pi-web 0.12.0，多階段編譯 node-pty
 Containerfile.host-control host-control 層（podman + systemd client），疊在本機 base 上
 config/pi-agent.env.example   每台主機的設定，安裝到 ~/.config/pi-agent/pi-agent.env
+config/settings.json       Cockpit 設定頁的欄位與維護動作（應用設定協定 v2）
 quadlet/
   pi-agent.network         私有橋接網路，aardvark-dns 負責容器名稱解析
   pi-agent-data.volume     單一具名 volume
@@ -178,8 +184,13 @@ scripts/
   uninstall.sh             移除，除非 --purge 否則保留 volume
   render-args.sh           由 env 檔計算出的值（與 tests/dryrun.sh 共用）
   common.sh                接手舊版 install.sh 留下的 helper unit
+  reset-video-tools.sh     重設影片工具一次（設定頁的維護動作）
+  settings.py              Cockpit 設定頁的入口（只呼叫 lib/woow_app_settings.py）
   lib/quadlet-lib.sh       vendored 的 WOOWTECH Quadlet 函式庫（不要修改；CI 會檢查雜湊）
+  lib/woow_app_settings.py vendored 的 WOOWTECH 應用設定引擎 2.0.1（不要修改；CI 會檢查雜湊）
 tests/
+  app-settings.sh          設定頁協定：引擎雜湊、欄位清單、get/apply/action/doc（CI，不需 Podman）
+  reset-video-tools.sh     重設影片工具的腳本一定把 RESET_VIDEO_TOOLS 放回 false（CI）
   dryrun.sh                渲染 + quadlet -dryrun + systemd-analyze verify（CI）
   dryrun.local.sh          檢查產生出來的 podman 指令是否符合 pi-agent 的不變條件（CI）
   host-profile.sh          host-control profile 的靜態檢查（CI）
@@ -189,7 +200,7 @@ tests/
 docs/                      架構、下游 proxy 契約、Armbian 筆記、歷史紀錄
 ```
 
-CI（`.github/workflows/quadlet-ci.yml`，ubuntu-24.04 + podman 4.9.3）會跑 `tests/dryrun.sh` 與 `shellcheck`，並驗證 vendored 函式庫的雜湊。
+CI（`.github/workflows/quadlet-ci.yml`，ubuntu-24.04 + podman 4.9.3）會跑 `tests/dryrun.sh` 與 `shellcheck`，並驗證 vendored 函式庫的雜湊；`.github/workflows/app-settings.yml` 跑 `tests/app-settings.sh` 與 `tests/reset-video-tools.sh`。
 
 ---
 
@@ -227,7 +238,7 @@ systemctl --user restart pi-web                # 重啟容器
 bash tests/smoke.sh                            # 安裝後檢查
 ```
 
-要重建一次影片工具鏈：在**已安裝的** `~/.config/containers/systemd/pi-web.container` 把 `RESET_VIDEO_TOOLS` 設為 `true`，執行 `systemctl --user daemon-reload && systemctl --user restart pi-web`，等重裝完成後再跑 `./scripts/install.sh`：它會把渲染好的 unit 放回去（`RESET_VIDEO_TOOLS=false`，你改過的那份會留副本）並重啟。
+要重建一次影片工具鏈：執行 `./scripts/reset-video-tools.sh`（或按 Cockpit 設定頁的「重設影片工具（一次性）」）。它讓 pi-web 以 `RESET_VIDEO_TOOLS=true` 啟動**一次**：進入點刪掉 volume 上的 Python venv（playwright、edge-tts、pyyaml、mutagen）、Playwright 的 Chromium 與安裝標記，`video-tools-init.sh` 再於背景重新下載（約 720MB、數分鐘，pi-web 照常運作）。重新啟動一回來，已安裝的 unit 就放回 `install.sh` 寫的 `RESET_VIDEO_TOOLS=false`；出錯、逾時或被中斷時也一樣（下一次執行或 `install.sh` 會修好被強制終止的那次留下的 `true`）。pi-web 必須正在執行，因為重新下載在它裡面進行：停止中的 pi-web 不會被啟動，腳本不做任何變更並說明原因。精簡映像（`PI_VIDEO_TOOLS=false`）沒有影片工具可以重設。
 
 ---
 
