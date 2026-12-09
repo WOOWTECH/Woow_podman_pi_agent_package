@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Settings contract (engine 2.0.1, config/settings.json, get/apply/action/doc)
+      - name: Settings contract (engine 2.0.2, config/settings.json, get/apply/action/doc)
         run: bash tests/app-settings.sh
 
       - name: reset-video-tools leaves RESET_VIDEO_TOOLS=false behind (success, failures, SIGTERM)

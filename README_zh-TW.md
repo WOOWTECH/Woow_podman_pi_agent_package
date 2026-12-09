@@ -187,7 +187,7 @@ scripts/
   reset-video-tools.sh     重設影片工具一次（設定頁的維護動作）
   settings.py              Cockpit 設定頁的入口（只呼叫 lib/woow_app_settings.py）
   lib/quadlet-lib.sh       vendored 的 WOOWTECH Quadlet 函式庫（不要修改；CI 會檢查雜湊）
-  lib/woow_app_settings.py vendored 的 WOOWTECH 應用設定引擎 2.0.1（不要修改；CI 會檢查雜湊）
+  lib/woow_app_settings.py vendored 的 WOOWTECH 應用設定引擎 2.0.2（不要修改；CI 會檢查雜湊）
 tests/
   app-settings.sh          設定頁協定：引擎雜湊、欄位清單、get/apply/action/doc（CI，不需 Podman）
   reset-video-tools.sh     重設影片工具的腳本一定把 RESET_VIDEO_TOOLS 放回 false（CI）
