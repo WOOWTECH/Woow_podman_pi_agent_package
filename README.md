@@ -263,7 +263,7 @@ scripts/
   reset-video-tools.sh     reinstall the video tools once (the settings page's maintenance action)
   settings.py              entry point of the Cockpit settings page (runs lib/woow_app_settings.py)
   lib/quadlet-lib.sh       vendored WOOWTECH Quadlet library (do not edit; CI checks its hash)
-  lib/woow_app_settings.py vendored WOOWTECH app settings engine 2.0.3 (do not edit; CI checks its hash)
+  lib/woow_app_settings.py vendored WOOWTECH app settings engine 2.0.4 (do not edit; CI checks its hash)
 tests/
   app-settings.sh          settings contract: engine hash, fields, get/apply/action/doc (CI, no Podman)
   reset-video-tools.sh     the reset script always puts RESET_VIDEO_TOOLS=false back (CI)
