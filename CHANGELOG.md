@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Settings engine 2.0.3 candidate (Woow_cockpit commit `07c1731e0087e78274d846d540e377fc8159e379`): bound replay checks the observed run ID under the settings lock; new run IDs include random entropy. Legacy unbound replay remains available to old clients.
+
 Package scripts and units only: nothing under `Containerfile`, `rootfs/` or `patches/` changed, so the image stays `0.12.0-r10` and no host rebuilds it. `git pull && scripts/upgrade.sh` re-renders the unit and restarts pi-web once.
 
 - Cockpit settings page (Tools → Applications → Pi Agent → Settings), aligned with the Home Assistant add-on and PaaS: `scripts/settings.py` runs the vendored WOOWTECH app settings engine 2.0.1 (`scripts/lib/woow_app_settings.py`, protocol v2) over `config/settings.json`: time zone (`PI_TZ`), log level, extra environment variables and the full or slim video tools image, plus the one-shot reset of the video tools. `install.sh` records the checkout in `~/.config/pi-agent/package-dir` on every run so that Cockpit finds it.
