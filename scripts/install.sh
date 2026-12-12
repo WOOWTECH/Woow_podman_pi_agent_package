@@ -13,8 +13,11 @@
 #   --dry-run     render + validate + report what would change; touch nothing
 #
 # Per-host settings live in ~/.config/pi-agent/pi-agent.env, created from
-# config/pi-agent.env.example on the first run. The units use %h/%t, so they never need
-# editing for a different account or uid.
+# config/pi-agent.env.example on the first run; extra environment variables for pi-web in
+# ~/.config/pi-agent/pi-agent-extra.env. The Cockpit settings page edits both through
+# scripts/settings.py (config/settings.json), which finds this checkout through
+# ~/.config/pi-agent/package-dir. The units use %h/%t, so they never need editing for a
+# different account or uid.
 #
 # Order: preflight -> env -> render -> dry-run -> build -> install -> apply -> smoke.
 # Every image is built BEFORE any unit changes, so a failed build costs no downtime.
@@ -33,6 +36,8 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 APP=pi-agent
 ENV_FILE=$HOME/.config/$APP/$APP.env
 ENV_EXAMPLE=$REPO/config/$APP.env.example
+EXTRA_ENV_FILE=$HOME/.config/$APP/$APP-extra.env # pi-web.container EnvironmentFile=
+PACKAGE_DIR_FILE=$HOME/.config/$APP/package-dir  # read by the Cockpit settings page
 PODMAN_MIN=4.9
 CONTAINER=pi-web
 BASE_REPO=localhost/woow-podman-pi-agent
@@ -131,9 +136,27 @@ ql_lock "$APP"
 # ---- 2. per-host settings (D2: values come from the env file, never from the repo) --------
 ql_env_ensure "$ENV_EXAMPLE" "$ENV_FILE"
 if [[ $QL_ENV_CREATED == 1 ]]; then
-  ql_info "its defaults (PI_TZ=Asia/Taipei, PI_VIDEO_TOOLS=true) suit any host, so installing now; edit it and re-run to change them"
+  ql_info "its defaults (PI_TZ=Asia/Taipei, PI_LOG_LEVEL=info, PI_VIDEO_TOOLS=true) suit any host, so installing now; edit it and re-run to change them"
 fi
 if dry && [[ ! -f $ENV_FILE ]]; then render_units "$ENV_EXAMPLE"; else render_units "$ENV_FILE"; fi
+# pi-web.container reads extra variables from this file (EnvironmentFile=); podman refuses
+# to start a container whose env file is missing, so it always exists, empty at first.
+if [[ -L $EXTRA_ENV_FILE || (-e $EXTRA_ENV_FILE && ! -f $EXTRA_ENV_FILE) ]]; then
+  ql_die "$EXTRA_ENV_FILE must be a regular file (pi-web's EnvironmentFile=), not a link or a directory"
+elif [[ ! -e $EXTRA_ENV_FILE ]]; then
+  if dry; then
+    ql_info "[dry-run] would create $EXTRA_ENV_FILE (extra environment for pi-web, empty)"
+  else
+    (umask 077 && printf '%s\n' \
+      "# $EXTRA_ENV_FILE (mode 0600): extra KEY=value lines for pi-web, read by podman at each start." \
+      '# Edited by the Cockpit settings page (env_vars) or by hand; restart pi-web.service to apply.' \
+      >"$EXTRA_ENV_FILE") || ql_die "cannot create $EXTRA_ENV_FILE"
+    ql_info "created $EXTRA_ENV_FILE (extra environment for pi-web, empty)"
+  fi
+elif [[ $(stat -c %a -- "$EXTRA_ENV_FILE") != 600 ]] && ! dry; then
+  chmod 600 -- "$EXTRA_ENV_FILE" || ql_die "cannot chmod 600 $EXTRA_ENV_FILE"
+  ql_warn "set $EXTRA_ENV_FILE to mode 0600"
+fi
 
 # ---- 3. guards -----------------------------------------------------------------------------
 # pi-web has been Quadlet-managed since the start, so an existing pi-web container normally
@@ -175,6 +198,10 @@ changed=$(ql_install_files "$WORK/out" "$APP")
 if dry; then
   ql_info "dry-run complete; nothing was changed"
   exit 0
+fi
+# The Cockpit settings page runs scripts/settings.py of the checkout recorded here.
+if ! (umask 077 && printf '%s\n' "$REPO" >"$PACKAGE_DIR_FILE.tmp" && mv -f "$PACKAGE_DIR_FILE.tmp" "$PACKAGE_DIR_FILE"); then
+  ql_warn "could not record this checkout in $PACKAGE_DIR_FILE; the Cockpit settings page will not find it"
 fi
 if commit=$(git -C "$REPO" rev-parse HEAD 2>/dev/null); then
   printf '%s\n' "$commit" >"$HOME/.local/state/woow-quadlet/$APP/installed-commit"

@@ -3,6 +3,8 @@
 #
 # From ~/.config/pi-agent/pi-agent.env (config/pi-agent.env.example):
 PI_TZ
+# From the env file too, checked (and defaulted to info) by scripts/render-args.sh:
+PI_LOG_LEVEL
 # Computed by scripts/render-args.sh from PI_VIDEO_TOOLS:
 PI_IMAGE_VARIANT
 PI_VIDEO_PIPELINE_ENABLED

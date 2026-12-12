@@ -123,7 +123,28 @@ read the file. Change a value, then run `./scripts/install.sh` again.
 | Key | Default | Effect |
 |---|---|---|
 | `PI_TZ` | `Asia/Taipei` | container timezone (`Environment=TZ=`) |
+| `PI_LOG_LEVEL` | `info` | pi-web log level, rendered as `Environment=LOG_LEVEL=`: `error`, `warn`, `info` or `debug` (the HA add-on's `log_level`, the PaaS chart's `logLevel`). An env file without the key keeps `info` |
 | `PI_VIDEO_TOOLS` | `true` | `false` builds the slim image (`--build-arg VIDEO_TOOLS=0`, about 700MB, no ffmpeg / Chromium libraries / CJK fonts / rclone), tags it `…-slim` and sets `VIDEO_PIPELINE_ENABLED=false` |
+
+Extra environment variables for pi-web (proxy settings, provider base-URL
+overrides, Playwright download mirrors) go in
+`~/.config/pi-agent/pi-agent-extra.env`, one `KEY=value` per line. The unit reads
+it with `EnvironmentFile=`, so `systemctl --user restart pi-web` applies a change
+without re-running the installer. `install.sh` creates it empty (mode 0600) when
+it is missing, because Podman cannot start a container whose env file does not
+exist. A variable the unit sets with `Environment=` wins over the file. Provider
+API keys belong on pi-web's Models page, not here.
+
+**Cockpit settings page.** Tools → Applications → Pi Agent → Settings edits the
+settings above (timezone, log level, extra environment variables, full video
+tools image) and offers the one-shot 「重設影片工具」 (reset video tools) action.
+The page runs `scripts/settings.py` (the WOOWTECH app settings engine, protocol
+v2, fields in `config/settings.json`) as this account: it edits the env file,
+then re-runs `install.sh` in the background (timezone, log level, video tools;
+like a manual re-run, that restarts pi-web) or only restarts a running pi-web
+(extra variables; a stopped pi-web stays stopped and reads them when it is next
+started). Every `install.sh` run records this checkout in
+`~/.config/pi-agent/package-dir`, which is how Cockpit finds the package.
 
 Everything account-specific in the unit uses systemd specifiers: `%h` for the
 home directory and `%t` for `XDG_RUNTIME_DIR`. The same unit works for any user
@@ -220,6 +241,7 @@ and rotating it does not mean editing a unit file and restarting.
 Containerfile              debian:bookworm-slim + Node 22 + pi-web 0.12.0, multi-stage node-pty build
 Containerfile.host-control host-control layer (podman + systemd clients) on the local base
 config/pi-agent.env.example   per-host settings, installed to ~/.config/pi-agent/pi-agent.env
+config/settings.json       fields and maintenance actions of the Cockpit settings page (protocol v2)
 quadlet/
   pi-agent.network         private bridge; aardvark-dns resolves container names
   pi-agent-data.volume     the single named volume
@@ -238,8 +260,13 @@ scripts/
   uninstall.sh             removal, volume kept unless --purge
   render-args.sh           values computed from the env file (shared with tests/dryrun.sh)
   common.sh                adoption of the helper units an earlier install.sh left behind
+  reset-video-tools.sh     reinstall the video tools once (the settings page's maintenance action)
+  settings.py              entry point of the Cockpit settings page (runs lib/woow_app_settings.py)
   lib/quadlet-lib.sh       vendored WOOWTECH Quadlet library (do not edit; CI checks its hash)
+  lib/woow_app_settings.py vendored WOOWTECH app settings engine 2.0.4 (do not edit; CI checks its hash)
 tests/
+  app-settings.sh          settings contract: engine hash, fields, get/apply/action/doc (CI, no Podman)
+  reset-video-tools.sh     the reset script always puts RESET_VIDEO_TOOLS=false back (CI)
   dryrun.sh                render + quadlet -dryrun + systemd-analyze verify (CI)
   dryrun.local.sh          pi-agent invariants on the generated podman command (CI)
   host-profile.sh          static checks on the host-control profile (CI)
@@ -250,7 +277,9 @@ docs/                      architecture, downstream proxy contract, Armbian note
 ```
 
 CI (`.github/workflows/quadlet-ci.yml`, ubuntu-24.04 with podman 4.9.3) runs
-`tests/dryrun.sh` and `shellcheck`, and verifies the vendored library's hash.
+`tests/dryrun.sh` and `shellcheck`, and verifies the vendored library's hash;
+`.github/workflows/app-settings.yml` runs `tests/app-settings.sh` and
+`tests/reset-video-tools.sh`.
 
 ---
 
@@ -296,11 +325,19 @@ systemctl --user restart pi-web                # restart the container
 bash tests/smoke.sh                            # post-install checks
 ```
 
-To rebuild the video toolchain once: set `RESET_VIDEO_TOOLS=true` in the
-**installed** `~/.config/containers/systemd/pi-web.container`, run
-`systemctl --user daemon-reload && systemctl --user restart pi-web`, wait for
-the reinstall, then run `./scripts/install.sh`: it puts the rendered unit back
-(`RESET_VIDEO_TOOLS=false`, with a copy of your edit kept) and restarts.
+To rebuild the video toolchain once, run `./scripts/reset-video-tools.sh` (or
+use 「重設影片工具（一次性）」 on the Cockpit settings page). pi-web starts **once**
+with `RESET_VIDEO_TOOLS=true`: the entrypoint deletes the Python venv
+(playwright, edge-tts, pyyaml, mutagen), the Playwright Chromium download and
+the install sentinel from the volume, and `video-tools-init.sh` downloads them
+again in the background (about 720MB, several minutes; pi-web keeps serving).
+As soon as the restart returns, the installed unit is put back to the
+`RESET_VIDEO_TOOLS=false` that `install.sh` wrote, also on an error, a timeout
+or an interruption (the next run, or `install.sh`, repairs a `true` left by a
+run that was killed outright). pi-web must be running, since the download
+happens inside it: a stopped pi-web is not started, and the script changes
+nothing and says why. The slim image (`PI_VIDEO_TOOLS=false`) has no video
+tools to reset.
 
 ---
 

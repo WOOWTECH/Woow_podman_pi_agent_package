@@ -1,0 +1,101 @@
+{
+  "schema": 2,
+  "app": "pi-agent",
+  "title": "Pi Agent",
+  "env_file": ".config/pi-agent/pi-agent.env",
+  "version": [
+    {"image_tag": "quadlet/pi-web.container"},
+    {"changelog": "CHANGELOG.md"},
+    {"git": "describe"}
+  ],
+  "docs": {
+    "guide": "README_zh-TW.md",
+    "changelog": "CHANGELOG.md",
+    "homepage": "https://github.com/WOOWTECH/Woow_podman_pi_agent_package"
+  },
+  "units": ["pi-web.service"],
+  "install": {"argv": ["scripts/install.sh"]},
+  "apply_timeout": 3600,
+  "fields": [
+    {
+      "key": "timezone",
+      "label": "時區",
+      "description": "IANA 時區名稱，影響日誌時戳、session 記錄檔名與影片管線 SRT 字幕時序。儲存後會重新執行安裝程式並重新啟動 pi-web。",
+      "type": "select",
+      "options": [
+        {"value": "Asia/Taipei", "label": "Asia/Taipei（台北）"},
+        {"value": "Asia/Tokyo", "label": "Asia/Tokyo（東京）"},
+        {"value": "Asia/Shanghai", "label": "Asia/Shanghai（上海）"},
+        {"value": "Asia/Hong_Kong", "label": "Asia/Hong_Kong（香港）"},
+        {"value": "America/New_York", "label": "America/New_York（紐約）"},
+        {"value": "America/Los_Angeles", "label": "America/Los_Angeles（洛杉磯）"},
+        {"value": "Europe/London", "label": "Europe/London（倫敦）"},
+        {"value": "UTC", "label": "UTC（世界協調時間）"}
+      ],
+      "default": "Asia/Taipei",
+      "required": true,
+      "apply": "install",
+      "env": "PI_TZ"
+    },
+    {
+      "key": "log_level",
+      "label": "記錄等級",
+      "description": "控制 pi-web 的訊息詳細程度（以 LOG_LEVEL 傳給 pi-web，與 HA 外掛、PaaS 相同）。排查影片管線或 Playwright 問題時切到 debug；要清靜切到 warn。儲存後會重新執行安裝程式並重新啟動 pi-web。",
+      "type": "select",
+      "options": [
+        {"value": "error", "label": "error（僅錯誤）"},
+        {"value": "warn", "label": "warn（警告）"},
+        {"value": "info", "label": "info（一般資訊）"},
+        {"value": "debug", "label": "debug（除錯模式）"}
+      ],
+      "default": "info",
+      "required": true,
+      "apply": "install",
+      "env": "PI_LOG_LEVEL"
+    },
+    {
+      "key": "env_vars",
+      "label": "額外環境變數",
+      "description": "進階逃生門：每一筆會成為 pi-web 進程的一個環境變數（KEY=VALUE），例如 proxy 設定、provider baseURL 覆寫、Playwright 下載鏡像。AI 供應商的 API key 請在 pi-web 的模型頁設定，不要放在這裡。時區、記錄等級、連接埠、資料目錄等由套件或上方項目管理的變數不能在這裡設定。存在 ~/.config/pi-agent/pi-agent-extra.env（權限 0600）；儲存後會重新啟動 pi-web。",
+      "type": "env_list",
+      "group": "advanced",
+      "storage": {"kind": "env_block", "file": ".config/pi-agent/pi-agent-extra.env"},
+      "max_items": 64,
+      "allow_chars": " \"'\\$`%",
+      "deny": [
+        "PI_WEB_*", "PI_AGENT_*", "PI_TZ", "PI_LOG_LEVEL", "PI_VIDEO_TOOLS*", "PI_CODING_AGENT_DIR", "TZ", "LOG_LEVEL",
+        "VIDEO_PIPELINE_ENABLED", "RESET_VIDEO_TOOLS", "CONTAINER_HOST", "DOCKER_HOST", "DBUS_SESSION_BUS_ADDRESS",
+        "HOST_HOME", "SHELL", "BASH_ENV", "PORT", "NODE_ENV", "PLAYWRIGHT_BROWSERS_PATH", "RCLONE_CONFIG"
+      ],
+      "apply": "runtime",
+      "restart": ["pi-web.service"]
+    },
+    {
+      "key": "video_tools",
+      "label": "影片工具（完整版映像）",
+      "description": "開啟：使用含 ffmpeg、Playwright-Chromium、中日韓字型與 rclone 的完整映像。關閉：改用精簡映像，影片功能停用。Podman 版專屬；儲存後會在本機建置對應的映像（建置期間 pi-web 照常運作），完成後重新啟動 pi-web。",
+      "type": "boolean",
+      "group": "advanced",
+      "default": true,
+      "apply": "install",
+      "env": "PI_VIDEO_TOOLS",
+      "confirm_change": "會在本機建置另一個 pi-web 映像（第一次約 5–20 分鐘，需要網路；建置期間 pi-web 照常運作），完成後重新啟動 pi-web。關閉時影片功能停用。"
+    }
+  ],
+  "actions": [
+    {
+      "id": "reset-video-tools",
+      "label": "重設影片工具（一次性）",
+      "description": "讓 pi-web 以 RESET_VIDEO_TOOLS=true 啟動一次：刪除 Python venv（playwright、edge-tts、pyyaml、mutagen）、Playwright 的 Chromium 與安裝標記，再於背景重新下載全套影片工具（約 720 MB，需要數分鐘，期間 pi-web 照常運作）。完成後自動回到 false，不必手動關閉。pi-web 必須正在執行；停止中的 pi-web 不會被啟動。",
+      "confirm": "會重新啟動 pi-web（約一分鐘無法使用），刪除已下載的影片工具（Python venv 與 Playwright Chromium），再於背景重新下載約 720 MB；下載完成前影片功能無法使用。對話、技能、模型設定與 rclone 設定不受影響。確定要繼續？",
+      "argv": ["scripts/reset-video-tools.sh"],
+      "timeout": 900,
+      "available_when": {
+        "env": "PI_VIDEO_TOOLS",
+        "in": ["true"],
+        "default": "true",
+        "note": "精簡映像（影片工具關閉）沒有影片工具可以重設。"
+      }
+    }
+  ]
+}

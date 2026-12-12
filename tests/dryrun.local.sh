@@ -37,6 +37,11 @@ for variant in example fixture-slim; do
   _pi_check "$variant: data volume adopted without image copy-up" _pi_has "$exec_line" '-v pi-agent-data:/data/pi-agent:nocopy'
   _pi_check "$variant: Pull=never" _pi_has "$exec_line" '--pull never'
   _pi_check "$variant: no-new-privileges" _pi_has "$exec_line" '--security-opt=no-new-privileges'
+  # The settings page's env_vars: Quadlet keeps the %h path for systemd to expand.
+  _pi_check "$variant: extra env file via %h" _pi_has "$exec_line" '--env-file %h/.config/pi-agent/pi-agent-extra.env'
+  _pi_check "$variant: video tools reset switch off" _pi_has "$exec_line" '--env RESET_VIDEO_TOOLS=false'
+  # example sets PI_LOG_LEVEL=info; the slim fixture predates it and keeps the old info.
+  _pi_check "$variant: LOG_LEVEL info" _pi_has "$exec_line" '--env LOG_LEVEL=info'
   _pi_check "$variant: host UID/GID mapped unchanged" _pi_has "$exec_line" '--userns keep-id'
   _pi_check "$variant: dynamic nonroot user" _pi_has "$exec_line" '--user=%U:%G'
   volume_unit=$(_pi_gen "$variant" pi-agent-data-volume.service)
@@ -60,6 +65,9 @@ for variant in example fixture-slim; do
       ;;
   esac
 done
+exec_line=$(_pi_gen fixture-log-debug pi-web.service | grep '^ExecStart=' || true)
+_pi_check "fixture-log-debug: PI_LOG_LEVEL rendered as LOG_LEVEL" _pi_has "$exec_line" '--env LOG_LEVEL=debug'
+_pi_check "fixture-log-debug: exactly one LOG_LEVEL" _pi_re "$(grep -o -- '--env LOG_LEVEL=[a-z]*' <<<"$exec_line" | wc -l)" '^1$'
 echo "invariants: $_pi_ok passed"
 
 echo "== tests/host-profile.sh"
