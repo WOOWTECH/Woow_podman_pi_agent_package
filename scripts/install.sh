@@ -70,6 +70,40 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/$APP-install.XXXXXX")
 ql_cleanup work rm -rf "$WORK"
 
 # render_units <envfile>: stage + render quadlet/ and systemd/ into $WORK/out; sets IMAGE
+# Both records describe the last successful install. Stage beside the destination
+# so publication cannot cross filesystems. Cockpit starts using the new checkout
+# only after the final rename. Keep the old revision if that rename fails.
+publish_checkout() {
+  local revision=$HOME/.local/state/woow-quadlet/$APP/installed-commit
+  local commit=unknown checkout_tmp revision_tmp previous='' f
+  for f in "$PACKAGE_DIR_FILE" "$revision"; do
+    [[ ! -L $f && ( ! -e $f || -f $f ) ]] || ql_die "invalid checkout record $f"
+  done
+  if [[ -e $REPO/.git ]]; then
+    commit=$(git -C "$REPO" rev-parse --verify HEAD) || ql_die "cannot identify this checkout"
+  fi
+  checkout_tmp=$(mktemp -- "$PACKAGE_DIR_FILE.XXXXXX")
+  ql_cleanup checkout_record rm -f -- "$checkout_tmp"
+  revision_tmp=$(mktemp -- "$revision.XXXXXX")
+  ql_cleanup revision_record rm -f -- "$revision_tmp"
+  printf '%s\n' "$REPO" >"$checkout_tmp"
+  printf '%s\n' "$commit" >"$revision_tmp"
+  if [[ -f $revision ]]; then
+    previous=$(mktemp -- "$revision.previous.XXXXXX")
+    ql_cleanup previous_record rm -f -- "$previous"
+    cp -p -- "$revision" "$previous"
+  fi
+  mv -fT -- "$revision_tmp" "$revision"
+  if ! mv -fT -- "$checkout_tmp" "$PACKAGE_DIR_FILE"; then
+    if [[ -n $previous ]]; then
+      mv -fT -- "$previous" "$revision"
+    else
+      rm -f -- "$revision"
+    fi
+    ql_die "cannot publish $PACKAGE_DIR_FILE"
+  fi
+}
+
 render_units() {
   rm -rf "$WORK/src" "$WORK/out"
   mkdir -p "$WORK/src" "$WORK/out"
@@ -199,15 +233,9 @@ if dry; then
   ql_info "dry-run complete; nothing was changed"
   exit 0
 fi
-# The Cockpit settings page runs scripts/settings.py of the checkout recorded here.
-if ! (umask 077 && printf '%s\n' "$REPO" >"$PACKAGE_DIR_FILE.tmp" && mv -f "$PACKAGE_DIR_FILE.tmp" "$PACKAGE_DIR_FILE"); then
-  ql_warn "could not record this checkout in $PACKAGE_DIR_FILE; the Cockpit settings page will not find it"
-fi
-if commit=$(git -C "$REPO" rev-parse HEAD 2>/dev/null); then
-  printf '%s\n' "$commit" >"$HOME/.local/state/woow-quadlet/$APP/installed-commit"
-fi
 if ((no_start)); then
   systemctl --user daemon-reload
+  publish_checkout
   ql_info "installed; not started (--no-start). Start with: systemctl --user start pi-web.service"
   exit 0
 fi
@@ -246,10 +274,11 @@ pi-web is installed and healthy: $IMAGE
   Loopback   http://127.0.0.1:$PORT   (NO authentication: same-host proxy only)
   Logs       journalctl --user -u pi-web.service -f ; podman logs -f pi-web
   Shell      podman exec -it pi-web bash
-  Upgrade    git pull && scripts/upgrade.sh
+  Upgrade    scripts/upgrade.sh (from the new checkout)
   Backup     scripts/backup.sh
 
 Put a reverse proxy WITH authentication in front of it (Woow_podman_nginxpm with
 NPM_PI_WEB_FRONT=true, plus an access list; ideally Cloudflare Access as well).
 Anyone who reaches port $PORT gets a shell as $(id -un) with read-write access to $HOME.
 EOF
+publish_checkout

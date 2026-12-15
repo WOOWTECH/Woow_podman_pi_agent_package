@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upgrade.sh: move pi-web to the image that quadlet/pi-web.container pins now
-# (run it after a `git pull` that bumped the tag), with a data backup first and an
+# or update just the package files. Both paths take a data backup and attempt an
 # automatic rollback to the previous image when the new one fails.
 #
 #   scripts/upgrade.sh [--no-backup] [--prune]
@@ -8,7 +8,7 @@
 #   (default)    hot export of pi-agent-data to ~/backups/pi-agent before anything changes
 #                (a few GB; see scripts/backup.sh)
 #   --no-backup  skip that export
-#   --prune      after a successful upgrade, delete the previous base and host image tags
+#   --prune      after an image change, delete the previous base and host image tags
 #
 # Steps: build the new images while the old pi-web keeps serving -> keep copies of the
 # installed units -> scripts/install.sh --no-build (restart, wait healthy, tests/smoke.sh)
@@ -42,9 +42,17 @@ while (($#)); do
 done
 ql_require_rootless
 ql_require_podman_min 4.9
+# install.sh inherits this application lock through the snapshot and rollback.
+ql_lock "$APP"
 [[ -f $QDIR/pi-web.container && -f $ENV_FILE ]] || ql_die "pi-web is not installed by this package yet; run scripts/install.sh"
 
 prev_image=$(sed -n 's/^Image=//p' "$QDIR/pi-web.container" | tail -n1)
+[[ -n $prev_image ]] || ql_die "cannot identify the installed image"
+initial_state=$(systemctl --user show --property=ActiveState --value pi-web.service)
+case $initial_state in
+  active|inactive) ;;
+  *) ql_die "cannot start an upgrade from service state $initial_state" ;;
+esac
 prev_id=$(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true)
 prev_commit=$(cat "$STATE/installed-commit" 2>/dev/null || true)
 [[ -n $prev_commit ]] || prev_commit=unknown
@@ -56,22 +64,29 @@ new_image=$(ql_render "$REPO/quadlet/pi-web.container" "$ENV_FILE" "$REPO/quadle
 ql_info "installed: $prev_image (commit ${prev_commit:0:12}); repo pins: $new_image"
 
 if [[ $new_image == "$prev_image" ]]; then
-  ql_info "the pinned image is unchanged; running install.sh to converge the units"
-  exec bash "$REPO/scripts/install.sh"
+  ql_info "the pinned image is unchanged; checking the package files"
+  # Never prune the running tag or its base on a package-only upgrade.
+  prune=0
 fi
 
 # 1. backup (optional) and build, both while the current pi-web keeps running
 if ((backup)); then
   bash "$REPO/scripts/backup.sh" --hot || ql_die "backup failed; nothing was changed (use --no-backup to skip it)"
 fi
-bash "$REPO/scripts/install.sh" --build-only || ql_die "building $new_image failed; nothing was changed"
+if [[ $new_image != "$prev_image" ]]; then
+  bash "$REPO/scripts/install.sh" --build-only || ql_die "building $new_image failed; nothing was changed"
+fi
 
-# 2. keep what is installed now, for the rollback
-rb=$STATE/upgrade-$(date +%Y%m%d-%H%M%S)
-(umask 077 && mkdir -p "$rb")
-for f in "$QDIR"/pi-web.container "$QDIR"/pi-agent.network "$QDIR"/pi-agent-data.volume \
-  "$SDIR"/pi-web-health.service "$SDIR"/pi-web-health.timer "$STATE"/manifest; do
-  [[ -f $f ]] && cp -p -- "$f" "$rb/"
+# 2. Keep exact old files, including the absence of optional records. This
+# private directory also holds any new files moved aside during recovery.
+rb=$(mktemp -d -- "$STATE/upgrade-$(date +%Y%m%d-%H%M%S).XXXXXX")
+files=("$QDIR"/{pi-web.container,pi-agent.network,pi-agent-data.volume}
+       "$SDIR"/{pi-web-health.service,pi-web-health.timer}
+       "$STATE"/{manifest,pending-restart,installed-commit}
+       "$HOME/.config/$APP/package-dir")
+for f in "${files[@]}"; do
+  [[ ! -L $f && ( ! -e $f || -f $f ) ]] || ql_die "cannot safely snapshot $f"
+  if [[ -f $f ]]; then cp -p -- "$f" "$rb/"; fi
 done
 printf '%s\n' "$prev_image" >"$rb/image"
 
@@ -90,24 +105,40 @@ if bash "$REPO/scripts/install.sh" --no-build; then
   exit 0
 fi
 
-# 4. rollback
-if cmp -s "$rb/pi-web.container" "$QDIR/pi-web.container" \
-  && [[ $(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true) == "$prev_id" ]]; then
-  ql_die "install.sh failed before changing pi-web; it still runs $prev_image. Nothing to roll back."
+# 4. A failed package change can leave different units even if the image
+# and container ID are unchanged. Recover files before deciding on a restart.
+ql_warn "install failed; checking the previous package in $rb"
+changed=0
+for f in "${files[@]}"; do
+  old=$rb/${f##*/}
+  [[ ! -L $f && ( ! -e $f || -f $f ) ]] || ql_die "unexpected rollback target $f; review $rb"
+  if [[ -f $old ]]; then
+    if cmp -s -- "$old" "$f"; then continue; fi
+    staged=$(mktemp -- "$f.rollback.XXXXXX")
+    cp -p -- "$old" "$staged"
+    mv -fT -- "$staged" "$f"
+  elif [[ -e $f ]]; then
+    mv -T -- "$f" "$old.failed"
+  else
+    continue
+  fi
+  changed=1
+done
+now=$(systemctl --user show --property=ActiveState --value pi-web.service)
+if [[ $initial_state == inactive ]]; then
+  if [[ $now != inactive ]]; then systemctl --user stop pi-web.service; fi
+  systemctl --user daemon-reload
+  ql_die "previous files restored; pi-web was inactive and has been left stopped"
 fi
-ql_warn "the new image failed; rolling back to $prev_image"
-podman image exists "$prev_image" >/dev/null 2>&1 || ql_die "previous image $prev_image is gone; cannot roll back automatically"
-for f in pi-web.container pi-agent.network pi-agent-data.volume; do
-  [[ -f $rb/$f ]] && cp -p -- "$rb/$f" "$QDIR/$f"
-done
-for f in pi-web-health.service pi-web-health.timer; do
-  [[ -f $rb/$f ]] && cp -p -- "$rb/$f" "$SDIR/$f"
-done
-[[ -f $rb/manifest ]] && cp -p -- "$rb/manifest" "$STATE/manifest"
+if ((!changed)) && [[ $now == active && -n $prev_id &&
+  $(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true) == "$prev_id" ]]; then
+  ql_die "install failed without changing the package or image; verify service health before retrying"
+fi
+podman image exists "$prev_image" >/dev/null 2>&1 || ql_die "previous image $prev_image is gone; cannot restart it"
 systemctl --user daemon-reload
 systemctl --user restart pi-web.service || ql_die "rollback: restarting pi-web.service failed; see journalctl --user -u pi-web.service -n 100"
 QL_HEALTH_ACTIVE=1 ql_wait_container_healthy pi-web 600 || ql_die "rollback: pi-web is not healthy on $prev_image either"
-bash "$REPO/tests/smoke.sh" || ql_warn "rollback: smoke checks failed"
+bash "$REPO/tests/smoke.sh" || ql_die "rollback: smoke checks failed; manual recovery required"
 ql_warn "rolled back to $prev_image. The checkout still pins $new_image: fix the problem and re-run,"
 if [[ $prev_commit != unknown ]]; then
   ql_warn "or return the checkout to the last good install: git -C $REPO checkout $prev_commit && scripts/install.sh"
