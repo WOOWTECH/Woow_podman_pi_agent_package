@@ -54,6 +54,16 @@ case $initial_state in
   *) ql_die "cannot start an upgrade from service state $initial_state" ;;
 esac
 prev_id=$(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true)
+# A local tag can be moved independently of the running container. Do not
+# retag anything or restart a replacement image under the previous name.
+check_previous_image() {
+  local tagged
+  tagged=$(podman image inspect --format '{{.Id}}' "$prev_image" 2>/dev/null) ||
+    ql_die "previous image identity unavailable; manual recovery required"
+  [[ -n $prev_id && ${tagged#sha256:} == "${prev_id#sha256:}" ]] ||
+    ql_die "previous image identity changed; retain the checkout and inspect the running container"
+}
+if [[ $initial_state == active ]]; then check_previous_image; fi
 prev_commit=$(cat "$STATE/installed-commit" 2>/dev/null || true)
 [[ -n $prev_commit ]] || prev_commit=unknown
 ql_env_load "$ENV_FILE"
@@ -134,11 +144,14 @@ if ((!changed)) && [[ $now == active && -n $prev_id &&
   $(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true) == "$prev_id" ]]; then
   ql_die "install failed without changing the package or image; verify service health before retrying"
 fi
-podman image exists "$prev_image" >/dev/null 2>&1 || ql_die "previous image $prev_image is gone; cannot restart it"
+check_previous_image
 systemctl --user daemon-reload
 systemctl --user restart pi-web.service || ql_die "rollback: restarting pi-web.service failed; see journalctl --user -u pi-web.service -n 100"
 QL_HEALTH_ACTIVE=1 ql_wait_container_healthy pi-web 600 || ql_die "rollback: pi-web is not healthy on $prev_image either"
 bash "$REPO/tests/smoke.sh" || ql_die "rollback: smoke checks failed; manual recovery required"
+restored_id=$(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true)
+[[ ${restored_id#sha256:} == "${prev_id#sha256:}" ]] ||
+  ql_die "rollback: running image identity differs from the original; manual recovery required"
 ql_warn "rolled back to $prev_image. The checkout still pins $new_image: fix the problem and re-run,"
 if [[ $prev_commit != unknown ]]; then
   ql_warn "or return the checkout to the last good install: git -C $REPO checkout $prev_commit && scripts/install.sh"

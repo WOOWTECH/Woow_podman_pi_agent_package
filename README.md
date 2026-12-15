@@ -174,7 +174,9 @@ After startup, readiness and smoke tests pass, the installer publishes the
 new checkout to Cockpit. With `--no-start` it records the installed checkout
 after the systemd reload, without claiming runtime health. On a failed
 upgrade the script attempts to recover the previous units, manifest,
-pending restarts, checkout and revision. It does not restore the data
+pending restarts, checkout and revision. The old tag must resolve to the original running image ID before the upgrade
+and before a recovery restart. Recovery also checks the running image ID.
+It does not restore the data
 volume. Check the service and backup before any retry. A failed recovery
 requires manual review.
 

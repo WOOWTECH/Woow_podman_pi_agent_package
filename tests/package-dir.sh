@@ -44,7 +44,14 @@ case ${0##*/} in
     case "$1 $2" in
       'container exists') exit 1 ;;
       'image exists') exit 0 ;;
-      'container inspect'|'image inspect') echo synthetic-id ;;
+      'container inspect')
+        if [[ $FAIL == wrong-restart && -e $HOME/restarted ]]; then echo wrong-id; else echo synthetic-id; fi ;;
+      'image inspect')
+        if [[ $FAIL == changed-before || ( $FAIL == changed-late && -e $HOME/smoke ) ]]; then
+          echo different-id
+        else
+          echo synthetic-id
+        fi ;;
       'rmi '*) : >"$HOME/pruned" ;;
       *) : >"$HOME/unexpected"; exit 1 ;;
     esac ;;
@@ -86,7 +93,10 @@ set -eu
 if [[ -e $HOME/expected ]] && ! cmp -s "$HOME/expected" "$HOME/.config/pi-agent/package-dir"; then
   : >"$HOME/early"
 fi
-[[ $FAIL != rollback-smoke ]] && [[ $FAIL != smoke || -e $HOME/restarted ]]
+case $FAIL in
+  rollback-smoke) exit 1 ;;
+  smoke|changed-late|wrong-restart) [[ -e $HOME/restarted ]] ;;
+esac
 SH
 git -C "$pkg" init -q
 git -C "$pkg" add .
@@ -128,6 +138,30 @@ prior() {
   check test ! -e "$state/lock.d"
   check test ! -e "$HOME/unexpected"
 }
+# A mutable local tag is insufficient evidence that recovery restored the image.
+seed
+FAIL=changed-before
+reject upgrade
+check test ! -e "$HOME/backup"
+check test ! -e "$HOME/applied"
+check test ! -e "$HOME/restarted"
+prior
+for f in changed-late wrong-restart; do
+  seed
+  echo '# original before recovery' >>"$unit"
+  cp "$unit" "$HOME/old-unit"
+  FAIL=$f
+  reject upgrade
+  check cmp "$HOME/old-unit" "$unit"
+  check grep -q 'image identity' "$work/output"
+  if [[ $FAIL == changed-late ]]; then
+    check test ! -e "$HOME/restarted"
+  else
+    check test -e "$HOME/restarted"
+  fi
+  if grep -q 'rolled back to ' "$work/output"; then exit 1; fi
+  prior
+done
 seed
 FAIL=smoke
 reject install
