@@ -2,13 +2,21 @@
 
 ## Unreleased
 
+- Back up package-only upgrades under the application lock. Publish the Cockpit
+  checkout after successful installation and recover the previous units and
+  checkout records on upgrade failure. Keep the current image when the tag
+  stays the same, including with `--prune`. Automatic recovery does not roll
+  back data volumes or an in-place Git update.
+
 - Settings engine 2.0.5 (Woow_cockpit release 2026.12.12.2, commit `6cb2ca08b58e2d4d27f44c7518c0da51796421b4`; byte-identical, pinned by SHA-256): extra environment variables also refuse other spellings of a protected name, i.e. another case or extra `__` around it (`pi_web_port`, `__TZ__`, `path`); names refused before keep the same error, and `config/settings.json` is unchanged. Requires Cockpit 2026.12.12.2 or later for bound replay: older Cockpit binds replays only for engines 2.0.3 and 2.0.4.
 
 - Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.
 
 - Settings engine 2.0.3 candidate (Woow_cockpit commit `07c1731e0087e78274d846d540e377fc8159e379`): bound replay checks the observed run ID under the settings lock; new run IDs include random entropy. Legacy unbound replay remains available to old clients.
 
-Package scripts and units only: nothing under `Containerfile`, `rootfs/` or `patches/` changed, so the image stays `0.12.0-r10` and no host rebuilds it. `git pull && scripts/upgrade.sh` re-renders the unit and restarts pi-web once.
+The package scripts and units use the existing `0.12.0-r10` image. Run
+`scripts/upgrade.sh` from a separate checkout with the pinned image
+available locally. Retain the old directory until verification is complete.
 
 - Cockpit settings page (Tools → Applications → Pi Agent → Settings), aligned with the Home Assistant add-on and PaaS: `scripts/settings.py` runs the vendored WOOWTECH app settings engine 2.0.1 (`scripts/lib/woow_app_settings.py`, protocol v2) over `config/settings.json`: time zone (`PI_TZ`), log level, extra environment variables and the full or slim video tools image, plus the one-shot reset of the video tools. `install.sh` records the checkout in `~/.config/pi-agent/package-dir` on every run so that Cockpit finds it.
 - Settings engine 2.0.2 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): numbers beyond 2^53 are refused instead of failing the settings page; a podman failure shows a secret as unknown (`secret-unknown`) instead of not set, and clearing it is refused; apply checks the whole request and every env file it rewrites before the first secret is written, and a later failure says exactly what was stored (`partial`), which 重新套用 then applies; 重新套用 asks the run's confirmations again (`{"confirm": true}`). The tests' fake podman answers a missing secret with podman's own "no such secret" message.

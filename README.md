@@ -159,16 +159,26 @@ and any uid; nothing needs hand-editing.
 
 ### Upgrade
 
-```bash
-git pull
-./scripts/upgrade.sh           # hot data export, build, switch, smoke; automatic rollback
-```
+Run `./scripts/upgrade.sh` from the new checkout. Keep the old checkout
+and image available until verification finishes. An in-place `git pull`
+changes the files behind the old path. Restoring the path alone cannot
+undo those source changes.
 
-`upgrade.sh` exports `pi-agent-data`, builds the newly pinned tag while the old
-pi-web keeps serving, installs, and runs the smoke test. If the new image does
-not come up healthy it puts the previous units back and restarts on the
-previous image, which is kept until `./scripts/upgrade.sh --prune`.
-`--no-backup` skips the export.
+The default hot export of `pi-agent-data` and configuration now runs even
+if the image tag is unchanged. Check backup space and keep a verified
+restore point. Files being written during a hot export can be inconsistent.
+`--no-backup` explicitly skips the export. A package-only upgrade reuses
+the local image and ignores `--prune`.
+
+After startup, readiness and smoke tests pass, the installer publishes the
+new checkout to Cockpit. With `--no-start` it records the installed checkout
+after the systemd reload, without claiming runtime health. On a failed
+upgrade the script attempts to recover the previous units, manifest,
+pending restarts, checkout and revision. The old tag must resolve to the original running image ID before the upgrade
+and before a recovery restart. Recovery also checks the running image ID.
+It does not restore the data
+volume. Check the service and backup before any retry. A failed recovery
+requires manual review.
 
 ### Backup and restore
 
