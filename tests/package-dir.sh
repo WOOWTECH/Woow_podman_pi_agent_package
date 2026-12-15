@@ -45,9 +45,10 @@ case ${0##*/} in
       'container exists') exit 1 ;;
       'image exists') exit 0 ;;
       'container inspect')
-        if [[ $FAIL == wrong-restart && -e $HOME/restarted ]]; then echo wrong-id; else echo synthetic-id; fi ;;
+        if [[ ( $FAIL == wrong-restart && -e $HOME/restarted ) ||
+              ( $FAIL == wrong-at-smoke && -e $HOME/applied && ! -e $HOME/restarted ) ]]; then echo wrong-id; else echo synthetic-id; fi ;;
       'image inspect')
-        if [[ $FAIL == changed-before || ( $FAIL == changed-late && -e $HOME/smoke ) ]]; then
+        if [[ $FAIL == changed-before || ( $FAIL == backup-drift && -e $HOME/backup ) || ( $FAIL == changed-late && -e $HOME/smoke ) ]]; then
           echo different-id
         else
           echo synthetic-id
@@ -56,6 +57,21 @@ case ${0##*/} in
       *) : >"$HOME/unexpected"; exit 1 ;;
     esac ;;
   systemctl)
+    if [[ ${!#} == pi-web-health.timer ]]; then
+      case $2 in
+        show)
+          case "$*" in
+            *UnitFileState*) if [[ -e $HOME/timer-enabled ]]; then echo enabled; else echo disabled; fi ;;
+            *) if [[ -e $HOME/timer-running ]]; then echo active; else echo inactive; fi ;;
+          esac ;;
+        enable) : >"$HOME/timer-enabled"; if [[ $* == *--now* ]]; then : >"$HOME/timer-running"; fi ;;
+        disable) rm -f -- "$HOME/timer-enabled" ;;
+        stop) rm -f -- "$HOME/timer-running" ;;
+        start) : >"$HOME/timer-running" ;;
+        *) exit 2 ;;
+      esac
+      exit 0
+    fi
     case $2 in
       show)
         if [[ -e $HOME/applied ]]; then echo active; else echo "${INITIAL:-active}"; fi ;;
@@ -138,6 +154,26 @@ prior() {
   check test ! -e "$state/lock.d"
   check test ! -e "$HOME/unexpected"
 }
+seed
+FAIL=smoke
+export INITIAL=inactive
+extra=$HOME/.config/pi-agent/pi-agent-extra.env
+rm -f -- "$HOME/timer-enabled" "$HOME/timer-running" "$extra"
+reject upgrade
+check test ! -e "$HOME/timer-enabled"
+check test ! -e "$HOME/timer-running"
+check test ! -e "$extra"
+prior
+unset INITIAL
+for f in backup-drift wrong-at-smoke; do
+  seed
+  FAIL=$f
+  reject upgrade
+  if [[ $f == backup-drift ]]; then check grep -q 'image identity' "$work/output"; fi
+  check test -e "$HOME/backup"
+  if [[ $f == backup-drift ]]; then check test ! -e "$HOME/applied"; fi
+  prior
+done
 # A mutable local tag is insufficient evidence that recovery restored the image.
 seed
 FAIL=changed-before
@@ -197,6 +233,7 @@ check test -e "$HOME/backup"
 check test ! -e "$HOME/unlocked"
 check test ! -e "$HOME/early"
 check test ! -e "$HOME/pruned"
+check grep -q 'reused .* for the updated package' "$work/output"
 check test "$(cat "$pointer")" = "$pkg"
 check test "$(cat "$state/installed-commit")" = "$head"
 check test ! -e "$state/lock.d"

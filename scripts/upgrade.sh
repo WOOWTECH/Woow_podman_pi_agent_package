@@ -48,6 +48,14 @@ ql_lock "$APP"
 
 prev_image=$(sed -n 's/^Image=//p' "$QDIR/pi-web.container" | tail -n1)
 [[ -n $prev_image ]] || ql_die "cannot identify the installed image"
+timer=pi-web-health.timer
+timer_state=$(systemctl --user show --property=ActiveState --value "$timer")
+timer_policy=$(systemctl --user show --property=UnitFileState --value "$timer")
+[[ $timer_state == active || $timer_state == inactive ]] || ql_die "cannot snapshot $timer ($timer_state)"
+case $timer_policy in
+  enabled|disabled|'') ;;
+  *) ql_die "cannot safely recover $timer policy $timer_policy" ;;
+esac
 initial_state=$(systemctl --user show --property=ActiveState --value pi-web.service)
 case $initial_state in
   active|inactive) ;;
@@ -64,14 +72,12 @@ check_previous_image() {
     ql_die "previous image identity changed; retain the checkout and inspect the running container"
 }
 if [[ $initial_state == active ]]; then check_previous_image; fi
-prev_commit=$(cat "$STATE/installed-commit" 2>/dev/null || true)
-[[ -n $prev_commit ]] || prev_commit=unknown
 ql_env_load "$ENV_FILE"
 RENDER_ARGS=()
 render_args "$ENV_FILE"
 new_image=$(ql_render "$REPO/quadlet/pi-web.container" "$ENV_FILE" "$REPO/quadlet/render-vars" - "${RENDER_ARGS[@]}" | sed -n 's/^Image=//p' | tail -n1)
 [[ -n $new_image ]] || ql_die "cannot read Image= from quadlet/pi-web.container"
-ql_info "installed: $prev_image (commit ${prev_commit:0:12}); repo pins: $new_image"
+ql_info "installed: $prev_image; repo pins: $new_image"
 
 if [[ $new_image == "$prev_image" ]]; then
   ql_info "the pinned image is unchanged; checking the package files"
@@ -87,6 +93,15 @@ if [[ $new_image != "$prev_image" ]]; then
   bash "$REPO/scripts/install.sh" --build-only || ql_die "building $new_image failed; nothing was changed"
 fi
 
+# Recheck after the backup/build. Pass the expected identity to the child:
+# by the time install.sh returns, Cockpit can already see the new checkout.
+if [[ $initial_state == active ]]; then check_previous_image; fi
+target_id=$(podman image inspect --format '{{.Id}}' "$new_image")
+[[ -n $target_id ]] || ql_die "cannot verify target image identity"
+if [[ $initial_state == active && $prev_image == "$new_image" ]]; then
+  target_id=$prev_id
+fi
+
 # 2. Keep exact old files, including the absence of optional records. This
 # private directory also holds any new files moved aside during recovery.
 rb=$(mktemp -d -- "$STATE/upgrade-$(date +%Y%m%d-%H%M%S).XXXXXX")
@@ -94,6 +109,10 @@ files=("$QDIR"/{pi-web.container,pi-agent.network,pi-agent-data.volume}
        "$SDIR"/{pi-web-health.service,pi-web-health.timer}
        "$STATE"/{manifest,pending-restart,installed-commit}
        "$HOME/.config/$APP/package-dir")
+# The installer creates an empty extra settings file if it did not exist.
+# Never copy or modify an existing file containing user-defined values.
+extra=$HOME/.config/$APP/$APP-extra.env
+if [[ ! -e $extra && ! -L $extra ]]; then files+=("$extra"); fi
 for f in "${files[@]}"; do
   [[ ! -L $f && ( ! -e $f || -f $f ) ]] || ql_die "cannot safely snapshot $f"
   if [[ -f $f ]]; then cp -p -- "$f" "$rb/"; fi
@@ -101,9 +120,11 @@ done
 printf '%s\n' "$prev_image" >"$rb/image"
 
 # 3. switch
-if bash "$REPO/scripts/install.sh" --no-build; then
+if PI_UPGRADE_IMAGE_ID=$target_id bash "$REPO/scripts/install.sh" --no-build; then
   ql_info "upgraded pi-web: $prev_image -> $new_image (rollback copies: $rb)"
-  if ((prune)); then
+  if [[ $prev_image == "$new_image" ]]; then
+    ql_info "reused $new_image for the updated package"
+  elif ((prune)); then
     for img in "$prev_image" "$BASE_REPO:${prev_image##*:}"; do
       if podman image exists "$img" >/dev/null 2>&1; then
         if podman rmi "$img" >/dev/null 2>&1; then ql_info "removed $img"; else ql_warn "could not remove $img (still in use?)"; fi
@@ -118,6 +139,13 @@ fi
 # 4. A failed package change can leave different units even if the image
 # and container ID are unchanged. Recover files before deciding on a restart.
 ql_warn "install failed; checking the previous package in $rb"
+# Undo enable --now while a newly installed timer file still exists.
+if [[ $timer_state == inactive && $(systemctl --user show --property=ActiveState --value "$timer") == active ]]; then
+  systemctl --user stop "$timer"
+fi
+if [[ $timer_policy != enabled && $(systemctl --user show --property=UnitFileState --value "$timer") == enabled ]]; then
+  systemctl --user disable "$timer"
+fi
 changed=0
 for f in "${files[@]}"; do
   old=$rb/${f##*/}
@@ -152,8 +180,5 @@ bash "$REPO/tests/smoke.sh" || ql_die "rollback: smoke checks failed; manual rec
 restored_id=$(podman container inspect --format '{{.Image}}' pi-web 2>/dev/null || true)
 [[ ${restored_id#sha256:} == "${prev_id#sha256:}" ]] ||
   ql_die "rollback: running image identity differs from the original; manual recovery required"
-ql_warn "rolled back to $prev_image. The checkout still pins $new_image: fix the problem and re-run,"
-if [[ $prev_commit != unknown ]]; then
-  ql_warn "or return the checkout to the last good install: git -C $REPO checkout $prev_commit && scripts/install.sh"
-fi
+ql_warn "rolled back to $prev_image. Keep the original checkout and the recovery files in $rb."
 exit 1

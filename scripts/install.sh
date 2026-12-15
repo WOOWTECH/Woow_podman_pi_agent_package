@@ -70,6 +70,19 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/$APP-install.XXXXXX")
 ql_cleanup work rm -rf "$WORK"
 
 # render_units <envfile>: stage + render quadlet/ and systemd/ into $WORK/out; sets IMAGE
+# The parent upgrade pinned the expected ID before the unit switch.
+# Validate it independently of the current tag and of the smoke test.
+check_upgrade_image() {
+  local expected=${PI_UPGRADE_IMAGE_ID:-} tagged running
+  [[ -n $expected ]] || return 0
+  tagged=$(podman image inspect --format '{{.Id}}' "$IMAGE")
+  [[ ${tagged#sha256:} == "${expected#sha256:}" ]] || ql_die "target image identity changed"
+  if [[ $1 == running ]]; then
+    running=$(podman container inspect --format '{{.Image}}' "$CONTAINER")
+    [[ ${running#sha256:} == "${expected#sha256:}" ]] || ql_die "running image identity changed"
+  fi
+}
+
 # Both records describe the last successful install. Stage beside the destination
 # so publication cannot cross filesystems. Cockpit starts using the new checkout
 # only after the final rename. Keep the old revision if that rename fails.
@@ -93,6 +106,7 @@ publish_checkout() {
     ql_cleanup previous_record rm -f -- "$previous"
     cp -p -- "$revision" "$previous"
   fi
+  if ((!no_start)); then check_upgrade_image running; fi
   mv -fT -- "$revision_tmp" "$revision"
   if ! mv -fT -- "$checkout_tmp" "$PACKAGE_DIR_FILE"; then
     if [[ -n $previous ]]; then
@@ -243,6 +257,7 @@ fi
 # and a failed pi-web start below must not leave the timer stopped.
 systemctl --user daemon-reload
 systemctl --user enable --now pi-web-health.timer >/dev/null 2>&1 || ql_warn "could not enable pi-web-health.timer"
+check_upgrade_image tagged
 ql_apply_units "$APP" "${UNITS[@]}"
 
 # ---- 7. smoke --------------------------------------------------------------------------------
