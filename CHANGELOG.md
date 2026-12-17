@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0-r13
+
+- Settings look: the Omnigent, Agent Connect and AI 帳號 tabs now use Pi Web's own settings styles (type sizes, fields, buttons, help text, spacing) and follow Pi Web's theme (light, dark, mist, rose, pine); these pages used to show the browser's default white style. The status line stays at the top; AI 帳號 marks the account in use with a dot and "使用中"; "移除", "停止服務" and "取消此主機連線" are red; states are shown in Chinese; wording matches Pi Web (外掛, 模型). Features, fields and buttons are unchanged. The "Agent Connect" tab label, wider than a native tab, no longer overlaps "Omnigent": only that tab widens to fit its label (settings patch v6). Same change as HA 0.15.40.
+  設定頁外觀：Omnigent、Agent Connect、AI 帳號三個分頁改用 Pi Web 設定本身的樣式（字級、欄位、按鈕、說明文字、間距），並跟著 Pi Web 的主題（淺色、深色、霧青、薔薇、松夜）變化；之前這三頁一直是瀏覽器預設的白底樣式。狀態列固定在上方；AI 帳號以圓點和「使用中」標出目前的帳號；「移除」、「停止服務」、「取消此主機連線」改成紅色；狀態改用中文；用詞與 Pi Web 一致（外掛、模型）。功能、欄位和按鈕都沒有變。「Agent Connect」分頁標籤不再壓到「Omnigent」：只有這個分頁依文字加寬（設定 patch v6）。與 HA 0.15.40 相同。
+- CI: `tests/connect-paseo.test.mjs` checks that the three pages share one stylesheet and the same theme code; `patches/tests/omnigent-settings.test.mjs` checks that only the Agent Connect tab is widened.
+
+Upgrade from 0.12.0-r12 with `./scripts/upgrade.sh` from a new checkout (README, Upgrade). Only the pages' look changes; the `pi-agent-data` volume, logins and saved accounts carry over.
+
 ## 0.12.0-r12
 
 - Fix Settings → AI 帳號 treating a Claude Code login file whose tokens are blank as the active login (found on a Home Assistant host: `claude auth status` reported no login while the page showed the account still named in `~/.claude.json`). Such a file could also be saved as an account, or kept as one before a switch, and switching to that copy would not sign anything in. A login now needs at least one non-empty token; the same holds for Codex `auth.json`. A blank file is shown as no login, `save-current` answers `CREDENTIALS_MISSING`, sign-out leaves it alone, and the next login or switch replaces it without saving it. Nothing saved earlier is changed.
