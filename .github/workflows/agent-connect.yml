@@ -30,8 +30,8 @@ jobs:
           node-version: 22
       - name: Unit and package contracts
         run: |
-          node --test tests/connect-gateway.test.mjs tests/connect-paseo.test.mjs tests/connect-omnigent.test.mjs tests/plugin-pair.test.mjs tests/paseo-runtime-dir.test.mjs tests/paseo-runtime-shadow.test.mjs tests/paseo-pair-flow.test.mjs tests/paseo-runtime-layers.test.mjs tests/launcher-stop.test.mjs tests/nonroot-runtime.test.mjs tests/preview-runtime.test.mjs tests/ai-accounts-ha.test.mjs
-          for file in rootfs/usr/local/lib/pi-ai-accounts-ha/*.mjs rootfs/usr/local/share/pi-ai-accounts-ha/*.js rootfs/usr/local/lib/pi-omnigent-ha/launch.mjs rootfs/usr/local/lib/pi-connect/*.mjs; do node --check "$file"; done
+          node --test tests/connect-gateway.test.mjs tests/connect-paseo.test.mjs tests/connect-omnigent.test.mjs tests/plugin-pair.test.mjs tests/paseo-runtime-dir.test.mjs tests/paseo-runtime-shadow.test.mjs tests/paseo-pair-flow.test.mjs tests/paseo-runtime-layers.test.mjs tests/launcher-stop.test.mjs tests/nonroot-runtime.test.mjs tests/preview-runtime.test.mjs tests/ai-accounts-ha.test.mjs patches/tests/extension-cache-patch.test.mjs
+          for file in rootfs/usr/local/lib/pi-ai-accounts-ha/*.mjs rootfs/usr/local/share/pi-ai-accounts-ha/*.js rootfs/usr/local/lib/pi-omnigent-ha/launch.mjs rootfs/usr/local/lib/pi-connect/*.mjs patches/fix-extension-cache-per-cwd.mjs; do node --check "$file"; done
           node tests/cli-image-layers.mjs
           sha256sum -c scripts/lib/quadlet-lib.manifest
       - name: Install Podman

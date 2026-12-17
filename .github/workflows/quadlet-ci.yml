@@ -20,11 +20,10 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test ChatGPT OAuth device-id and extension-cache patches
+      - name: Test ChatGPT OAuth device-id patch
         run: |
-          node --test patches/tests/chatgpt-device-id.test.mjs patches/tests/extension-cache-patch.test.mjs
+          node --test patches/tests/chatgpt-device-id.test.mjs
           node --check patches/patch-chatgpt-device-id.mjs
-          node --check patches/fix-extension-cache-per-cwd.mjs
 
       - name: Verify shared Skills and global MCP scope
         run: node tests/shared-agent-state.mjs
