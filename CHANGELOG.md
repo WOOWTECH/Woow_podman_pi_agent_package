@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0-r12
+
+- Fix Settings → AI 帳號 treating a Claude Code login file whose tokens are blank as the active login (found on a Home Assistant host: `claude auth status` reported no login while the page showed the account still named in `~/.claude.json`). Such a file could also be saved as an account, or kept as one before a switch, and switching to that copy would not sign anything in. A login now needs at least one non-empty token; the same holds for Codex `auth.json`. A blank file is shown as no login, `save-current` answers `CREDENTIALS_MISSING`, sign-out leaves it alone, and the next login or switch replaces it without saving it. Nothing saved earlier is changed.
+  修正：設定 → AI 帳號把「權杖是空的」Claude Code 登入檔當成目前使用的帳號（HA 主機上發現：`claude auth status` 說沒登入，頁面卻顯示 `~/.claude.json` 裡的帳號）。現在至少要有一個非空的權杖才算登入，Codex 也一樣；空的登入檔顯示為未登入、不能存、下次登入或切換時直接換掉、不會先存成帳號。已存的帳號不受影響。
+- CI: `tests/ai-accounts-ha.test.mjs` covers blank Claude Code and Codex logins (page, save, sign-out, the next login) and the identity rules for one filled token.
+
+Upgrade from 0.12.0-r11 with `./scripts/upgrade.sh` from a new checkout (README, Upgrade). The `pi-agent-data` volume, including the CLIs' existing logins and saved accounts, carries over.
+
 ## 0.12.0-r11
 
 - Fix Pi Web evaluating every installed extension again on each move between a chat and Settings (ported from the Home Assistant add-on 0.15.34; 25.9 s with eight extensions on woowtech-ha), during which Pi Web answered nothing and the MCP page reported "Pi Web 沒有及時回應". Upstream `@earendil-works/pi-coding-agent` (1.1.0; unchanged as of 1.8.0) caches extension code for one working folder and empties the cache when a load asks for another. Pi Web opens chats in the project folder, while Settings, the model list, login/logout and the MCP connection test use `/data/pi-agent`. The image patches the SDK's `extensions/loader.js` at build time (`patches/fix-extension-cache-per-cwd.mjs`, byte-identical to HA) to keep one cache per folder, for the four most recently used folders. Within one folder nothing changes, an explicit reload still reads every extension again, and the first use of each folder still loads the extensions once (nothing is preloaded). The patch asserts every hunk, so a Pi Web or SDK bump that reshapes the loader fails the build instead of shipping without the fix.
