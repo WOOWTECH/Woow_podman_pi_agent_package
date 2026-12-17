@@ -46,6 +46,23 @@ test('the AI accounts page and its API reach only their own socket, and lookalik
     assert.equal(await (await fetch(base + route)).text(), `pi-web ${route}`, route);
   assert.deepEqual(seen, [null, null, null, null, null], 'Ingress metadata never reaches the page: its asset links stay relative to this host');
 });
+test('with a Pi Web password the AI accounts routes need it, look-alikes still reach Pi Web, and a missing socket answers 503', async t => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-ai-'));
+  const upstream = http.createServer((req, res) => res.end(`pi-web ${req.url}`));
+  upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening');
+  const gateway = createGateway({ agentDir, upstreamPort: upstream.address().port, password: 'gw-secret' });
+  gateway.listen(0, '127.0.0.1'); await once(gateway, 'listening');
+  t.after(() => { gateway.close(); gateway.closeAllConnections(); upstream.close(); upstream.closeAllConnections(); fs.rmSync(agentDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${gateway.address().port}`;
+  const authorization = `Basic ${Buffer.from('pi:gw-secret').toString('base64')}`;
+  for (const route of ['/ai-accounts', '/api/ai-accounts']) assert.equal((await fetch(base + route)).status, 401, route);
+  for (const route of ['/ai-accountsx', '/api/ai-accounts/x'])
+    assert.equal(await (await fetch(base + route, { headers: { authorization } })).text(), `pi-web ${route}`, route);
+  // No AI accounts socket (its server did not start): the page answers 503 and Pi Web is not asked instead.
+  for (const route of ['/ai-accounts', '/api/ai-accounts'])
+    assert.equal((await fetch(base + route, { headers: { authorization } })).status, 503, route);
+});
 test('BASH_ENV preserves isolated Omnigent provider scope before pi launcher runs', async () => {
   const { spawnSync } = await import('node:child_process');
   const { resolve } = await import('node:path');
