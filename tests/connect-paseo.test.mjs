@@ -384,3 +384,17 @@ test('retired and missing static routes are 404; only listed codes reach the pag
   assert.ok(['ENOENT', 'EACCES', 'ERR_MODULE_NOT_FOUND', 'WEB_CLIENT_NOT_READY'].every(value => logged.some(line => line.includes(`(${value})`))), logged.join('\n'));
   assert.ok(logged.every(line => !/private-(file|module)/.test(line)), 'the add-on log keeps the code, never the message');
 });
+test('the three settings pages share one stylesheet and the same theme code', () => {
+  const file = (page, name) => fs.readFileSync(new URL(`../rootfs/usr/local/share/pi-${page}-ha/${name}`, import.meta.url), 'utf8');
+  const pages = ['omnigent', 'paseo', 'ai-accounts'];
+  for (const page of pages.slice(1)) assert.equal(file(page, 'style.css'), file('omnigent', 'style.css'), `${page}: style.css is the shared file`);
+  const theme = text => text.match(/\n {2}\/\/ Look like the rest of Pi Web's Settings\.[\s\S]*?\n {2}\} catch \{[^\n]*\n/)?.[0];
+  const reference = theme(file('omnigent', 'app.js'));
+  assert.ok(reference, 'omnigent: theme code found');
+  for (const page of pages.slice(1)) assert.equal(theme(file(page, 'app.js')), reference, `${page}: same theme code`);
+  // Embedded in Settings, a page takes Pi Web's own palette and fonts from the host page.
+  for (const name of ['--bg', '--bg-panel', '--border', '--text', '--text-muted', '--text-dim', '--accent', '--accent-contrast', '--font-ui']) {
+    assert.ok(reference.includes(`'${name}'`), `copies ${name}`);
+    assert.ok(file('omnigent', 'style.css').includes(`var(${name})`), `style.css uses ${name}`);
+  }
+});

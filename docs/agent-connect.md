@@ -1,4 +1,4 @@
-# Agent Connect / Omnigent in Podman 0.12.0-r12
+# Agent Connect / Omnigent in Podman 0.12.0-r13
 
 The image contains the released Agent Connect 0.1.28 and Omnigent plugin 0.3.43
 pair. `cli-runtime/versions.json` records archive SHA-256, upstream commits,
