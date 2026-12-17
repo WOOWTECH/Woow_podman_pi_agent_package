@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Settings → AI 帳號 (AI accounts), ported from the Home Assistant add-on 0.15.38: sign in Claude Code (official sign-in page, code pasted back) and Codex (one-time device code) from the page, keep several saved accounts per CLI and switch the active one with one click; the active login is saved back before every switch. A sign-in runs in a temporary folder and replaces the active login only when it succeeds; a failure, a cancel or the 15-minute limit leaves it unchanged. Removing a copy or 「登出（保留存檔）」 never revokes anything at the provider. The backend listens on `/data/pi-agent/ai-accounts-ha.sock`; the pi-connect gateway routes `/ai-accounts` and `/api/ai-accounts` to it with the same Host, Origin and optional Basic Auth checks as the other settings pages, and the API also requires the page token. The sign-in process does not receive `PI_WEB_PASSWORD`. Saved copies live in the `pi-agent-data` volume (`/data/pi-agent/ai-accounts/`, 0600) and are included in `scripts/backup.sh` backups. See `docs/ai-accounts.md`.
+  設定 → AI 帳號：移植自 Home Assistant 外掛 0.15.38。在網頁登入 Claude Code（官方登入頁，授權碼貼回來）與 Codex（一次性裝置碼），每個 CLI 可以存好幾個帳號，一鍵切換；切換前先把目前的登入存回。登入在暫存資料夾進行，成功才換掉使用中的登入；失敗、取消或 15 分鐘逾時都不動原本的登入。移除與「登出（保留存檔）」都不會向官方撤銷登入。存的登入副本在 `pi-agent-data` volume，`scripts/backup.sh` 的備份會包含它們。
+- CI: `agent-connect.yml` runs `tests/ai-accounts-ha.test.mjs` (fake CLIs; no real sign-in) and `node --check` on the new modules; `tests/connect-gateway.test.mjs` checks the `/ai-accounts` routes and look-alike paths; the image smokes check the page, token, status and refusals through the gateway and that nothing is written before a sign-in.
+
 - Back up package-only upgrades under the application lock. Publish the Cockpit
   checkout after successful installation and recover the previous units and
   checkout records on upgrade failure. Keep the current image when the tag

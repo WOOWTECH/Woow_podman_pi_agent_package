@@ -272,6 +272,7 @@ bash tests/smoke.sh                            # 安裝後檢查
 - [下游 reverse-proxy 契約](docs/downstream-nginx.md) — 兩個 header、驗證要求、NPM 的 pi-web front 與一般 nginx 樣板
 - [架構與設計決策](docs/ARCHITECTURE.md) — 拓樸、信任守衛問題、啟動流程、儲存、k3s↔Podman 對照
 - [Armbian / arm64 筆記](docs/armbian-arm64-deployment.md) — `/usr/local` 下的 podman-static、cgroupfs、健康檢查 timer
+- [AI 帳號](docs/ai-accounts.md) — 設定 → AI 帳號：在網頁登入 Claude Code／Codex、存多個帳號、一鍵切換
 - [English README](README.md)
 
 ## 授權
@@ -279,3 +280,5 @@ bash tests/smoke.sh                            # 安裝後檢查
 MIT
 
 [Agent Connect／Omnigent Settings 整合與固定來源](docs/agent-connect.md)。
+
+[設定 → AI 帳號：Claude Code／Codex 登入與切換帳號](docs/ai-accounts.md)。

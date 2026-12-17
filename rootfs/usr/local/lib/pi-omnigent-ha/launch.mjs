@@ -54,6 +54,19 @@ try {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   server.listen(socket, () => fs.chmodSync(socket, 0o666));
 } catch (error) { console.error(`Omnigent settings socket unavailable (${logCode(error)}); Pi Web remains available.`); }
+// The AI accounts page (saved Claude Code / Codex logins) is loaded on its own: no failure
+// there, at load or at listen time, may keep Pi Web or the Omnigent page from starting.
+// The settings gateway (pi-connect/gateway.mjs) forwards /ai-accounts and /api/ai-accounts here.
+let accounts;
+try {
+  const { createAccountsServer } = await import('../pi-ai-accounts-ha/server.mjs');
+  accounts = createAccountsServer();
+  accounts.server.on('error', error => console.error(`AI accounts settings socket unavailable (${logCode(error)}).`));
+  const accountsSocket = path.join(agentDir, 'ai-accounts-ha.sock');
+  try { if (fs.lstatSync(accountsSocket).isSocket()) fs.unlinkSync(accountsSocket); else throw Object.assign(new Error('Socket path occupied'), { code: 'EEXIST' }); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  accounts.server.listen(accountsSocket, () => fs.chmodSync(accountsSocket, 0o666));
+} catch (error) { console.error(`AI accounts settings unavailable (${logCode(error)}); Pi Web remains available.`); }
 // Use the pinned image runtime; never install/rebuild the plugin's Pi Web 0.10 overlay.
 child = spawn('/usr/local/bin/pi-web', process.argv.slice(2), { stdio: 'inherit', env: process.env });
 child.once('error', () => console.error('Pi Web failed to start.'));
@@ -66,6 +79,7 @@ superviseChild(child, {
     shuttingDown = true;
     server.close();
     server.closeAllConnections();
+    accounts?.close();
     await Promise.all([stopWorker({ waitMs: 1500 }), stopWatching?.()]);
   },
 });

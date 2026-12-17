@@ -410,6 +410,8 @@ directories.
   the trust-guard problem, boot sequence, storage, k3s↔Podman mapping
 - [Armbian / arm64 notes](docs/armbian-arm64-deployment.md) — podman-static
   under `/usr/local`, cgroupfs, health timer
+- [AI accounts](docs/ai-accounts.md) — Settings → AI 帳號: Claude Code / Codex
+  sign-in from the page, several saved accounts, one-click switching
 - [繁體中文說明](README_zh-TW.md)
 
 ## License
@@ -417,3 +419,5 @@ directories.
 MIT
 
 [Agent Connect / Omnigent Settings integration and pinned provenance](docs/agent-connect.md).
+
+[Settings → AI 帳號: Claude Code / Codex sign-in and account switching](docs/ai-accounts.md).
