@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r10 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r11 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -282,6 +282,26 @@ RUN set -euo pipefail; \
     && grep -q '__piChatGPTDeviceId' \
        "/opt/piweb/lib/node_modules/@agegr/pi-web/.next/server/app/api/auth/login/[provider]/route.js"
 
+
+# Keep the SDK's extension cache per working folder (same patch and live test as
+# the HA add-on 0.15.34). Upstream @earendil-works/pi-coding-agent (still at
+# 1.8.0) keeps one folder and empties the cache whenever a load asks for
+# another. Pi Web opens chats in the project folder but Settings, the model
+# list, login and the MCP test in /data/pi-agent, so every switch evaluated all
+# extensions again: 25.9 s with eight on woowtech-ha (12-08), Pi Web silent
+# meanwhile and the MCP page timing out. The SDK is a server external package
+# (next.config.ts), so the runtime loads this file and patching after the build
+# is enough. The patch asserts every hunk; the live test proves the behaviour on
+# this exact tree.
+RUN set -euo pipefail; \
+    mapfile -d '' LOADERS < <(find -H /opt/piweb/lib/node_modules/@agegr/pi-web \
+      -path '*/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js' -print0); \
+    echo "[patch] found ${#LOADERS[@]} extensions/loader.js copies"; \
+    test "${#LOADERS[@]}" -ge 1; \
+    node /opt/patches/fix-extension-cache-per-cwd.mjs "${LOADERS[@]}"; \
+    for file in "${LOADERS[@]}"; do node --check "$file"; done; \
+    PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web \
+      node --test /opt/patches/tests/extension-cache-live.test.mjs
 
 RUN PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web node --test /opt/patches/tests/omnigent-settings.test.mjs \
     && node /opt/patches/patch-omnigent-settings.mjs /opt/piweb/lib/node_modules/@agegr/pi-web

@@ -33,7 +33,10 @@ export function createGateway({ agentDir, upstreamPort, password = process.env.P
   const server = http.createServer((req, res) => {
     if (!gate(req, res)) return;
     const pathname = new URL(req.url, 'http://localhost').pathname;
-    const bridge = /^(?:\/paseo(?:\/|$)|\/api\/paseo$)/.test(pathname) ? 'paseo' : /^(?:\/omnigent(?:\/|$)|\/api\/omnigent$)/.test(pathname) ? 'omnigent' : null;
+    // Each settings page has its own socket in the agent directory: <name>-ha.sock.
+    const bridge = /^(?:\/paseo(?:\/|$)|\/api\/paseo$)/.test(pathname) ? 'paseo'
+      : /^(?:\/omnigent(?:\/|$)|\/api\/omnigent$)/.test(pathname) ? 'omnigent'
+      : /^(?:\/ai-accounts(?:\/|$)|\/api\/ai-accounts$)/.test(pathname) ? 'ai-accounts' : null;
     // Ingress metadata has no meaning in Podman and must not affect asset URLs.
     const headers = { ...req.headers }; delete headers['x-ingress-path'];
     const request = http.request({ ...(bridge ? { socketPath: `${agentDir}/${bridge}-ha.sock` } : { hostname: host, port: upstreamPort }), path: req.url, method: req.method, headers }, response => {

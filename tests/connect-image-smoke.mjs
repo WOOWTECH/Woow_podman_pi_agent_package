@@ -62,6 +62,19 @@ try {
   const { state: omni } = await settings('omnigent');
   assert.equal(omni.version, '0.3.43'); assert.equal(omni.loginConfirmed, false);
   assert.equal((await fetch(base + '/omnigent')).status, 401, 'Basic Auth also protects new Settings pages');
+  // AI 帳號 (saved Claude Code / Codex logins) through the same gateway: Basic Auth, page token and origin all apply,
+  // both image CLIs are found, nothing is signed in, and reading the page saves nothing.
+  const aiPage = await request('/ai-accounts'); assert.equal(aiPage.status, 200);
+  const aiToken = (await aiPage.text()).match(/name="ai-accounts-token" content="([a-f0-9]{64})"/)?.[1]; assert.ok(aiToken);
+  const aiHeaders = { 'x-ai-accounts-token': aiToken };
+  const aiStatus = await request('/api/ai-accounts', aiHeaders); assert.equal(aiStatus.status, 200);
+  const aiView = await aiStatus.json();
+  assert.deepEqual(aiView.providers.map(item => [item.key, item.available, item.active, item.accounts.length]), [['claude', true, null, 0], ['codex', true, null, 0]]);
+  assert.equal(aiView.login, null);
+  assert.equal((await request('/api/ai-accounts')).status, 403, 'token required');
+  assert.equal((await request('/api/ai-accounts', { ...aiHeaders, origin: 'https://untrusted.invalid' })).status, 403);
+  assert.equal((await fetch(base + '/ai-accounts')).status, 401, 'Basic Auth also protects the AI accounts page');
+  assert.equal(fs.existsSync(path.join(dir, 'ai-accounts')), false, 'reading the page saves nothing');
   assert.equal((await request('/paseo-web/')).status, 404);
   const { loadPlugin } = await import('/usr/local/lib/pi-omnigent-ha/lifecycle.mjs');
   const plugin = await loadPlugin(); const sdk = await plugin.web.loadPiSdk();
@@ -102,7 +115,7 @@ try {
   const sessions = fs.existsSync(path.join(dir, 'sessions')) ? fs.readdirSync(path.join(dir, 'sessions'), { recursive: true }).filter(file => file.endsWith('.jsonl')) : [];
   assert.deepEqual(sessions, [], 'startup/restart never creates setup conversations');
   await stop();
-  assert.doesNotMatch(logs, /SyntaxError|ERR_MODULE_NOT_FOUND|does not provide an export|settings socket unavailable|initialization needs attention/);
+  assert.doesNotMatch(logs, /SyntaxError|ERR_MODULE_NOT_FOUND|does not provide an export|settings socket unavailable|settings unavailable|initialization needs attention/);
   assert.equal(providerCalls, 0, 'configured synthetic model/provider receives no requests during startup, Settings or restart');
   console.log('PASS actual offline Podman entrypoint: paired SDK extensions, Settings endpoints, auth/origin/token guards, clean stop, restart retains disables and synthetic identity/credentials; model/provider calls=0.');
 } finally {
