@@ -26,8 +26,11 @@ after(() => {
 });
 
 // Tests look at the login files themselves (f.accounts.observe) instead of waiting for the server's timer, and judge
-// them at once (stableMs 0) unless a test is about files that are still being written.
-async function fixture(t, { mode = 'normal', login = {}, env: extra = {}, storeOptions = { stableMs: 0 }, watchMs = 0 } = {}) {
+// them at once (stableMs 0) unless a test is about files that are still being written. "At once" needs the store's
+// clock 1 ms ahead: a file's mtime has sub-millisecond digits and Date.now() is whole milliseconds, so a look in the
+// same millisecond as the write would see the file as newer than now, i.e. still being written (about 1 look in 20 on
+// pi1; CI saw it once as a token refresh judged together with an old name).
+async function fixture(t, { mode = 'normal', login = {}, env: extra = {}, storeOptions = { stableMs: 0, now: () => new Date(Date.now() + 1) }, watchMs = 0 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-accounts-'));
   const f = { dir, home: path.join(dir, 'home'), agent: path.join(dir, 'agent'), bin: path.join(dir, 'bin'), logs: path.join(dir, 'cli-log'), control: path.join(dir, 'control') };
   for (const folder of [f.home, f.agent, f.bin, f.logs, f.control]) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
