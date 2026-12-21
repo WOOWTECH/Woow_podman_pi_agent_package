@@ -378,3 +378,144 @@ test('CLI wrapper fast path skips the Pi SDK only while every input is unchanged
   assert.equal(fast().out, 'Shared runtime: ready');
   assert.equal(fast().out, 'Shared runtime: unchanged');
 }));
+
+// After a failed first upgrade, upgrade.sh restarts r13 on the restored volume
+// only when pi-agent-check-legacy-rollback.mjs passes.
+const checkLegacy = ctx => run(rollbackCheck, ctx);
+function legacyCheckPasses(ctx) {
+  const result = checkLegacy(ctx);
+  assert.equal(result.status, 0, result.stderr);
+}
+
+test('the legacy rollback check renders Codex tables with r13\'s own code', () => {
+  const text = readFileSync(rollbackCheck, 'utf8');
+  const copy = text.slice(text.indexOf('function tomlString'), text.indexOf('// END r13 renderers'));
+  assert.ok(copy.length > 1000 && copy.includes('function codexMcpBlock'), 'renderer section found');
+  assert.ok(readFileSync(r13Launcher, 'utf8').includes(copy), 'renderers are a byte copy of r13');
+});
+
+test('legacy rollback check accepts what r13 regenerates after an MCP edit or removal in Pi Web', () => fixture(ctx => {
+  const { put, get } = ctx;
+  r13Volume(ctx);
+  const mcp = JSON.parse(get('mcp.json'));
+  mcp.mcpServers.remote = { type: 'streamable-http', url: 'https://mcp.example.invalid/mcp',
+    headers: { Authorization: 'Bearer synthetic-1' }, oauth: { scope: 'read' } };
+  mcp.mcpServers.described = { type: 'stdio', command: process.execPath, args: [echoServer], env: { MODE: 'a' },
+    description: 'synthetic', enabled: true, timeout: 30 };
+  put('mcp.json', JSON.stringify(mcp));
+  legacy(ctx);
+  legacyCheckPasses(ctx);
+  // Pi Web edits change mcp.json only; r13 copies them at its next start.
+  mcp.mcpServers.legacy_echo.args = [echoServer, '--edited-in-pi-web'];
+  mcp.mcpServers.remote.headers = { Authorization: 'Bearer synthetic-2' };
+  mcp.mcpServers.described.enabled = false;
+  delete mcp.mcpServers.described.env;
+  mcp.mcpServers.added = { command: 'new' };
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  delete mcp.mcpServers.remote;
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  // What r13 then does: it overwrites exactly these generated entries.
+  legacy(ctx);
+  const claude = JSON.parse(get('home/.claude.json'));
+  assert.deepEqual(claude.mcpServers.legacy_echo.args, [echoServer, '--edited-in-pi-web']);
+  assert.equal(claude.mcpServers.remote, undefined);
+  assert.equal(claude.mcpServers.described.enabled, false);
+  assert.equal(claude.mcpServers.private_before.command, 'private');
+  assert.equal(claude.oauthAccount.id, 'synthetic-user');
+  legacyCheckPasses(ctx);
+}));
+
+test('legacy rollback check still refuses provider data r13 did not write and names only the entry', () => fixture(ctx => {
+  const { put, get } = ctx;
+  r13Volume(ctx);
+  legacy(ctx);
+  const synced = { claude: get('home/.claude.json'), codex: get('home/.codex/config.toml') };
+  const mcp = JSON.parse(get('mcp.json'));
+  mcp.mcpServers.legacy_echo.args = [echoServer, '--edited-in-pi-web'];
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  const refused = (pattern) => {
+    const result = checkLegacy(ctx);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, pattern);
+    assert.doesNotMatch(result.stderr, /synthetic-secret/);
+  };
+  // 1. The generated Claude entry was also edited by hand (claude mcp add).
+  const claude = JSON.parse(synced.claude);
+  claude.mcpServers.legacy_echo.env = { API_TOKEN: 'synthetic-secret' };
+  put('home/.claude.json', JSON.stringify(claude));
+  refused(/home\/\.claude\.json: legacy_echo: r13 would replace/);
+  assert.equal(JSON.parse(get('home/.claude.json')).mcpServers.legacy_echo.env.API_TOKEN, 'synthetic-secret');
+  put('home/.claude.json', synced.claude);
+  legacyCheckPasses(ctx);
+  // 2. A hand edit inside the managed Codex block, in r13's own format.
+  put('home/.codex/config.toml', synced.codex.replace(`command = ${JSON.stringify(process.execPath)}`, 'command = "synthetic-secret"'));
+  refused(/home\/\.codex\/config\.toml: legacy_echo: r13 would replace this entry of its managed Codex block/);
+  put('home/.codex/config.toml', synced.codex);
+  // 3. A private Claude entry under a name that was then added in Pi Web.
+  const own = JSON.parse(synced.claude);
+  own.mcpServers.mine = { command: 'synthetic-secret' };
+  put('home/.claude.json', JSON.stringify(own));
+  mcp.mcpServers.mine = { command: 'pi-web' };
+  put('mcp.json', JSON.stringify(mcp));
+  refused(/home\/\.claude\.json: mine: r13 would replace/);
+  put('home/.claude.json', synced.claude);
+  // 4. A private Codex table with that name outside the managed block.
+  put('home/.codex/config.toml', `${synced.codex}\n[mcp_servers.mine]\ncommand = "synthetic-secret"\n`);
+  refused(/home\/\.codex\/config\.toml: mine: r13 would remove this Codex table outside its managed block/);
+}));
+
+test('rollback keeps a private skill whose name is also shared and reports it', () => fixture(ctx => {
+  const { data, home, put, get } = ctx;
+  r13Volume(ctx);
+  legacy(ctx);
+  ready(ctx.sync);
+  // Written while the Runtime image served: the same name, privately and shared.
+  const privateSkill = `${skill('foo')}private body\n`;
+  put('home/.claude/skills/foo/SKILL.md', privateSkill);
+  put('skills/foo/SKILL.md', skill('foo'));
+  ready(ctx.sync);
+  const result = run(rollbackLauncher, ctx, { PI_SHARED_SDK_ROOT: '' });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const report = JSON.parse(result.stdout);
+  legacy(ctx);
+  const item = report.preserved.find(entry => entry.moved === path.join(home, '.claude/skills/foo'));
+  assert.ok(item, `private skill not in report.preserved: ${JSON.stringify(report.preserved)}`);
+  assert.ok(item.to.startsWith(report.archive + path.sep));
+  assert.equal(readFileSync(path.join(item.to, 'SKILL.md'), 'utf8'), privateSkill);
+  assert.equal(get('skills/foo/SKILL.md'), skill('foo'));
+  assert.equal(realpathSync(path.join(home, '.claude/skills')), path.join(data, 'skills'));
+}));
+
+test('a real ~/.pi/agent/skills folder is merged once; names already shared are kept aside, never overwritten', () => fixture(ctx => {
+  const { data, home, put, get } = ctx;
+  const folder = path.join(home, '.pi/agent/skills');
+  put('skills/clash/SKILL.md', skill('clash'));
+  put('home/.pi/agent/skills/mine/SKILL.md', skill('mine'));
+  put('home/.pi/agent/skills/clash/SKILL.md', 'private clash\n');
+  put('home/.pi/agent/skills/notes.md', 'loose file\n');
+  // A Codex config the Runtime rejects: the sync fails, the merge still happens.
+  put('home/.codex/config.toml', 'model = "a"\nmodel = "b"\n');
+  const failed = ctx.sync();
+  assert.doesNotMatch(failed.stdout, /Shared runtime: ready/, failed.stderr);
+  assert.equal(realpathSync(folder), path.join(data, 'skills'));
+  assert.equal(get('skills/mine/SKILL.md'), skill('mine'));
+  assert.equal(get('skills/notes.md'), 'loose file\n');
+  assert.equal(get('skills/clash/SKILL.md'), skill('clash'));
+  const [merge, ...more] = JSON.parse(get('shared-runtime/podman-pi-skills-merge.json')).merges;
+  assert.deepEqual(more, []);
+  assert.deepEqual(merge.merged.sort(), ['mine', 'notes.md']);
+  assert.deepEqual(merge.kept, ['clash']);
+  assert.ok(merge.keptAt.startsWith(`${folder}-not-merged-`), merge.keptAt);
+  assert.equal(readFileSync(path.join(merge.keptAt, 'clash/SKILL.md'), 'utf8'), 'private clash\n');
+  assert.match(failed.stdout, /Merged 2 skill\(s\).*1 with a name already in use kept in .*: clash/);
+  put('home/.codex/config.toml', 'model = "a"\n');
+  ready(ctx.sync);
+  assert.equal(realpathSync(path.join(home, '.claude/skills/mine/SKILL.md')), path.join(data, 'skills/mine/SKILL.md'));
+  assert.equal(JSON.parse(get('shared-runtime/podman-pi-skills-merge.json')).merges.length, 1, 'merged once');
+  // `pi install` writes through the link from now on.
+  put('home/.pi/agent/skills/later/SKILL.md', skill('later'));
+  assert.equal(get('skills/later/SKILL.md'), skill('later'));
+}));

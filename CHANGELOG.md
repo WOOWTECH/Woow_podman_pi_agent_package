@@ -22,9 +22,27 @@
   switch restores the previous image and its original data, with a separate
   export of the failed version's data (`after-runtime/`), including writes made
   while it served. Both contain credentials; the README says how to remove them.
+- After a failed first upgrade, the previous image restarts on the restored
+  volume also when an MCP server was edited or removed in Pi Web since r13 last
+  synced: the check recognises the entries r13 generated from its own marked
+  Codex block and lets r13 rewrite them. A hand edit to one of r13's entries, or
+  a private Claude entry or Codex table under a name from `mcp.json`, still
+  keeps pi-web stopped; the log now names each entry (never its value), both
+  exports and the start command `systemctl --user start pi-web.service`.
 - New `scripts/rollback-runtime.sh`: after a successful upgrade, removes exactly
   what the Runtime wrote (by its own hash and link records) and restores the r13
   skill links, so 0.12.0-r13 can run on the volume again with every user write.
+  A private skill whose name is also shared is moved into the rollback archive
+  and listed under `preserved` (now covered by a test).
+- A real `~/.pi/agent/skills` folder (where `pi install` writes) is merged into
+  `/data/pi-agent/skills` once and replaced by the link, as r13's start script
+  did, but without overwriting: entries whose name is already shared stay in
+  `~/.pi/agent/skills-not-merged-<time>` (record:
+  `shared-runtime/podman-pi-skills-merge.json`). This now runs before the sync,
+  so a failed sync no longer leaves the folder unlinked.
+- The bundled Runtime tree gets `chmod -R a+rX,go-w` after `npm ci`, as in the
+  HA add-on, and the build fails if any of it is unreadable or group/other
+  writable, or if a UID that owns nothing cannot load it.
 - pi-web no longer crash-loops when the Runtime sync fails at start (for
   example a Codex `config.toml` with a duplicate key): it logs a warning and
   starts, like the `claude`/`codex` wrappers.

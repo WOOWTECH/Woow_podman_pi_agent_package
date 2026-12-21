@@ -194,11 +194,17 @@ if [[ -n $before_volume ]]; then
   PI_RESTORE_SAFETY_DIR="$rb/after-runtime" bash "$REPO/scripts/restore.sh" --yes --no-start "$before_volume" \
     || ql_die "could not restore the pre-migration volume; preserve $rb for recovery"
   ql_warn "The failed Runtime volume was saved under $rb/after-runtime."
-  if [[ $initial_state == active ]]; then
-    podman run --rm --network none --userns keep-id --user "$(id -u):$(id -g)" --security-opt no-new-privileges \
-      --entrypoint /usr/bin/node -v pi-agent-data:/data/pi-agent:ro,nocopy "$target_id" \
-      /usr/local/bin/pi-agent-check-legacy-rollback.mjs \
-      || ql_die "the previous image is stopped; inspect the verified rollback exports in $rb"
+  # The previous image rewrites the MCP entries it generated at every start.
+  # The check passes when it would only rewrite its own entries, including ones
+  # from before a later MCP edit in Pi Web; it lists anything else.
+  if [[ $initial_state == active ]] && ! podman run --rm --network none --userns keep-id --user "$(id -u):$(id -g)" \
+    --security-opt no-new-privileges --entrypoint /usr/bin/node -v pi-agent-data:/data/pi-agent:ro,nocopy "$target_id" \
+    /usr/local/bin/pi-agent-check-legacy-rollback.mjs; then
+    after_export=$(find "$rb/after-runtime" -maxdepth 1 -name '*.tar' -print -quit 2>/dev/null || true)
+    ql_warn "The previous image was not started: at its start it would overwrite the entries listed above."
+    ql_warn "Pre-migration export (restored into pi-agent-data now): $before_volume"
+    ql_warn "Failed version's export: ${after_export:-$rb/after-runtime}"
+    ql_die "pi-web is stopped. Copy what you need from those entries, then start the previous image: systemctl --user start pi-web.service"
   fi
   now=inactive
 fi

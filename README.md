@@ -199,6 +199,21 @@ also takes a **cold backup**, even with `--no-backup`:
    is exported to `after-runtime/` in the same directory; it is not merged back.
    Copy what you need out of it with `tar -xf`.
 
+   The previous image rewrites the Claude Code and Codex MCP entries it
+   generated at every start, so a check runs first: it must rewrite only
+   entries it wrote itself. Entries it wrote before a later MCP edit or removal
+   in Pi Web count as its own; it simply applies the edit. If you changed one
+   of its entries by hand (for example `claude mcp add` under a name that is in
+   Pi Web, or your own Codex table with such a name), the check lists each one
+   by file and name, **pi-web stays stopped**, and `upgrade.sh` prints the
+   paths of both exports. Nothing is lost: take what you need from those
+   entries, then start the previous image yourself, which overwrites them as
+   any start would:
+
+   ```bash
+   systemctl --user start pi-web.service
+   ```
+
 **These exports contain `models.json`, the Claude and Codex credentials and
 everything else in the volume**, as 0600 files in 0700 directories. Once r14 has
 been verified, delete them:
@@ -227,7 +242,10 @@ wrote, using its own ownership records: `pi_shared_runtime` in `~/.claude.json`
 and `~/.codex/config.toml`, `pi_shared_memory` in `mcp.json`, the bundle in
 `settings.json`, and its skill links. Everything you wrote meanwhile stays,
 private skills under `~/.claude/skills` or `~/.agents/skills` move into the
-shared skills tree, and the r13 whole-directory skill links come back. An entry
+shared skills tree, and the r13 whole-directory skill links come back. A private
+skill whose name the shared tree already has is moved to
+`shared-runtime/rollback-<time>/preserved/` instead and listed under `preserved`
+in the report; nothing is overwritten. An entry
 you edited is kept and listed as `remaining` in the report (exit 3). The shared
 memory store stays in `shared-runtime/`. pi-web is left stopped; starting r14
 again instead simply migrates afresh.

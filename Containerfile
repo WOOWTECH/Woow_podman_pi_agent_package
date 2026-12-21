@@ -340,6 +340,9 @@ RUN set -euo pipefail; \
     tar -xzf "$archive" --strip-components=1 -C "$bundle"; \
     node -e 'const p=require(process.argv[1]); if (p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw new Error("unexpected Runtime "+p.name+"@"+p.version)' "$bundle/package.json" "$PI_SHARED_RUNTIME_VERSION"; \
     npm ci --prefix "$bundle" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund; \
+    # As in the HA add-on: the keep-id UID that runs pi-web owns nothing here and
+    # must read the whole tree, whatever modes the archive or npm left.
+    chmod -R a+rX,go-w "$bundle"; \
     rm -rf "$archive" /tmp/npm-cache
 
 # =============================================================================
@@ -469,6 +472,14 @@ RUN CHECK_TMP="$(mktemp -d)" && CHECK_HOME="$(mktemp -d)" \
         const dir=await launcherRuntimeDir({home:process.env.HOME,pluginRoot:async()=>"/opt/woow/pi-paseo-plugin",tmp}); if(!dir.startsWith(tmp+"/"))throw new Error("Agent Connect would get the root-owned image runtime: "+dir); \
         state.privateDirectory(dir); layout.markRuntimeReady({runtimeDir:dir}); if(!layout.runtimeReady({runtimeDir:dir}))throw new Error("Agent Connect does not accept the private runtime");' "${CHECK_TMP}" \
     && rm -rf "${CHECK_TMP}" "${CHECK_HOME}"
+
+# The shared Runtime bundle is readable and not writable by group and others
+# (symlinks aside), and a UID that owns nothing loads its code and dependencies.
+RUN bundle=/opt/woow/pi-agent-shared-runtime \
+    && bad="$(find "$bundle" ! -type l \( -perm /go=w -o ! -perm -a=r -o \( -type d ! -perm -a=x \) \) -print -quit)" \
+    && if [ -n "$bad" ]; then echo "shared Runtime bundle mode not reset: $(stat -c '%A %n' "$bad")" >&2; exit 1; fi \
+    && setpriv --reuid=1001 --regid=1001 --clear-groups -- env HOME=/nonexistent node --input-type=module -e \
+       'const b=process.argv[1]; const {createRequire}=await import("node:module"); const r=createRequire(b+"/package.json"); r("smol-toml"); r("@modelcontextprotocol/sdk/client/index.js"); await import(b+"/src/common.mjs"); await import(b+"/src/distribution.mjs"); console.log("[build] shared Runtime bundle readable by a nonroot UID");' "$bundle"
 
 # /usr/local/bin/claude and /usr/local/bin/codex are wrappers from rootfs that
 # refresh the shared Pi Web MCP/skills state and then exec these pinned

@@ -16,6 +16,15 @@ the Pi Web global MCP servers through it:
 Native Pi plugins/extensions stay within Pi Web; the bridge only exposes tools
 created from the global `mcp.json` and the shared skills.
 
+`~/.pi/agent/skills`, where `pi install` and the `skills` CLI write, is a link
+to `/data/pi-agent/skills`. If it is a real folder instead (a volume whose first
+sync failed, or a link you replaced), the next sync, pi-web start or CLI launch
+merges it once, before the sync itself: each entry whose name the shared tree
+does not have moves there, then the folder becomes the link. Entries whose name
+is already shared are never overwritten; the folder keeps them, renamed to
+`~/.pi/agent/skills-not-merged-<time>`. The outcome is recorded in
+`shared-runtime/podman-pi-skills-merge.json` and printed to the pi-web log.
+
 ## The bridge and tool names
 
 Claude Code and Codex no longer receive a translated copy of each `mcp.json`
@@ -74,6 +83,15 @@ The first Runtime start on an older volume:
 
 `scripts/upgrade.sh` takes a stopped-volume backup before this first migration
 and restores it if the new image fails; see the README's Upgrade section.
+Before it restarts the old image on that volume,
+`pi-agent-check-legacy-rollback.mjs` checks that r13 would rewrite only entries
+it generated itself: what it would write now, or what it wrote at its last sync
+(recognised from its marked Codex block, whose exact bytes and names must be
+r13's own) before a later MCP edit or removal in Pi Web. Anything else (a hand
+edit to one of its entries, a private Claude entry or Codex table under a name
+from `mcp.json`, a real folder where r13 keeps a link) is listed by file and
+name, never by value, and pi-web stays stopped until you start it with
+`systemctl --user start pi-web.service`.
 
 ## Going back to 0.12.0-r13
 
@@ -82,4 +100,7 @@ r13 does not know the Runtime. Started on a migrated volume it would copy
 bundle. Run `scripts/rollback-runtime.sh` from the r14 checkout first; it uses the
 Runtime's own ownership records (hashes and link receipts) to remove exactly what
 the Runtime wrote, restores the whole-directory skill links, and archives the
-records under `shared-runtime/rollback-<time>/`. See the README.
+records under `shared-runtime/rollback-<time>/`. A private skill in
+`~/.claude/skills` or `~/.agents/skills` moves into the shared tree; if that name
+is already shared it goes to `shared-runtime/rollback-<time>/preserved/` and is
+listed under `preserved` in the report. See the README.

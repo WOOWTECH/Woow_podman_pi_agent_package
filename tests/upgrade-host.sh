@@ -14,6 +14,10 @@
 #   5. scripts/upgrade.sh again with PI_INSTALL_TEST_AFTER_START failing after the
 #      candidate served and was written to: the real recovery restores the pre-migration
 #      volume, keeps the failed version's volume in after-runtime, restarts the r13 image
+#   6. an MCP edit in Pi Web on r13 (mcp.json only), then a failed upgrade: r13 still
+#      restarts and applies the edit
+#   7. a hand-edited r13 MCP entry, then a failed upgrade: r13 stays stopped, the log
+#      names the entry, both exports and the manual start command, which works
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 old=$(cd "${1:?usage: tests/upgrade-host.sh <0.12.0-r13 checkout>}" && pwd -P)
@@ -218,6 +222,62 @@ node -e '
   if(B.has("workspace/failure-write.txt")) {console.error("failure-time write leaked into the restored volume");process.exit(1);}' \
   "$work/before" "$work/now" | tee "$logs/5-volume-compare.log"
 
+# A failed upgrade whose log is checked by the caller (rc 1 either way).
+failed_upgrade() {
+  local log=$1 rc
+  set +e
+  PI_INSTALL_TEST_AFTER_START="bash $work/fail-hook.sh" bash "$REPO/scripts/upgrade.sh" >"$log" 2>&1
+  rc=$?
+  set -e
+  [[ $rc == 1 ]] || { tail -n 120 "$log"; fail "failed upgrade exit $rc (want 1)"; }
+  grep -q 'test hook: candidate written to' "$log" || { tail -n 120 "$log"; fail "the failure hook did not run on the candidate"; }
+}
+
+step "(c) an MCP edit in Pi Web on r13, then a failed upgrade: r13 restarts and applies it"
+prev_id=$(running_id)
+# Pi Web writes only mcp.json; r13 copies it into Claude and Codex at its next start.
+in_pi '
+  const fs=require("node:fs"),f="/data/pi-agent/mcp.json",m=JSON.parse(fs.readFileSync(f,"utf8"));
+  m.mcpServers.legacy_echo.args=["/data/pi-agent/legacy-echo.mjs","--edited-in-pi-web"];
+  fs.writeFileSync(f,JSON.stringify(m));'
+failed_upgrade "$logs/7-upgrade-failure-mcp-edit.log"
+grep -q 'rolled back to' "$logs/7-upgrade-failure-mcp-edit.log" || { tail -n 80 "$logs/7-upgrade-failure-mcp-edit.log"; fail "no rollback after an MCP edit"; }
+[[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the original image ID after the MCP-edit recovery"
+healthy recovered-mcp-edit
+in_pi '
+  const assert=require("node:assert/strict"),fs=require("node:fs"),base="/data/pi-agent/";
+  const read=file=>fs.readFileSync(base+file,"utf8"), claude=JSON.parse(read("home/.claude.json"));
+  assert.deepEqual(claude.mcpServers.legacy_echo.args,["/data/pi-agent/legacy-echo.mjs","--edited-in-pi-web"]);
+  assert.match(read("home/.codex/config.toml"),/--edited-in-pi-web/);
+  assert.equal(claude.mcpServers.private_before.command,"private");
+  assert.equal(claude.oauthAccount.id,"synthetic-host");'
+
+step "(d) a hand-edited r13 MCP entry, then a failed upgrade: r13 stays stopped and says how to start it"
+prev_id=$(running_id)
+in_pi '
+  const fs=require("node:fs"),f="/data/pi-agent/home/.claude.json",c=JSON.parse(fs.readFileSync(f,"utf8"));
+  c.mcpServers.legacy_echo={...c.mcpServers.legacy_echo,env:{HAND_EDITED:"1"}};
+  fs.writeFileSync(f,JSON.stringify(c,null,2));'
+log=$logs/8-upgrade-failure-refused.log
+failed_upgrade "$log"
+! grep -q 'rolled back to' "$log" || fail "r13 was restarted over a hand-edited entry"
+grep -qF 'home/.claude.json: legacy_echo: r13 would replace' "$log" || { tail -n 40 "$log"; fail "the refusal does not name the entry"; }
+grep -qF 'systemctl --user start pi-web.service' "$log" || { tail -n 40 "$log"; fail "no manual start command"; }
+rb=$(newest 'upgrade-*')
+before=$(verify_sums "$rb/before-runtime")
+after=$(verify_sums "$rb/after-runtime")
+grep -qF "$before" "$log" || { tail -n 40 "$log"; fail "the refusal does not name the pre-migration export"; }
+grep -qF "$after" "$log" || { tail -n 40 "$log"; fail "the refusal does not name the failed version's export"; }
+[[ $(systemctl --user is-active pi-web.service) != active ]] || fail "pi-web runs although the check refused"
+podman run --rm --network none --userns keep-id --user "$(id -u):$(id -g)" --entrypoint /usr/bin/node \
+  -v pi-agent-data:/data/pi-agent:ro,nocopy "$prev_id" -e '
+  const c=JSON.parse(require("node:fs").readFileSync("/data/pi-agent/home/.claude.json","utf8"));
+  if(c.mcpServers.legacy_echo.env?.HAND_EDITED!=="1") process.exit(1);' || fail "the hand edit is not on the restored volume"
+systemctl --user start pi-web.service
+for _ in $(seq 1 60); do podman healthcheck run pi-web >/dev/null 2>&1 && break; sleep 5; done
+[[ $(running_id) == "$prev_id" ]] || fail "the manual start does not run the original image"
+healthy manual-start
+
 step "cleanup"
 bash "$REPO/scripts/uninstall.sh" --purge --yes >"$logs/6-uninstall.log" 2>&1 || { tail -n 40 "$logs/6-uninstall.log"; fail "uninstall"; }
-echo "upgrade-host: success path, manual rollback and failure recovery passed"
+echo "upgrade-host: success path, manual rollback, failure recovery (also after an MCP edit) and the refused restart passed"

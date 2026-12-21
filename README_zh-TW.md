@@ -122,6 +122,12 @@ Runtime 會改寫資料卷裡 Claude Code、Codex 的 MCP 登記與 skills 連�
 2. 停掉 pi-web，把停止中的資料卷匯出到 `~/.local/state/woow-quadlet/pi-agent/upgrade-<時間>.<代碼>/before-runtime/pi-agent-data-<ts>.tar`（附 `.sha256`），再切換映像。
 3. 新映像失敗時，還原舊單元、用 `before-runtime` 還原資料卷，再以舊映像啟動。失敗版本到那時為止寫入的內容（包括它運作期間你做的修改）另外匯出到同一目錄的 `after-runtime/`，不會自動併回；需要的話用 `tar -xf` 取出。
 
+   舊映像每次啟動都會改寫它產生的 Claude Code、Codex MCP 項目，所以啟動前會先檢查：它只能改寫自己寫過的項目。在 Pi Web 編輯或刪除 MCP 之後，它先前產生的舊項目仍算它自己的，啟動時直接套用新設定。若你手動改過它的項目（例如用 `claude mcp add` 加了與 Pi Web 同名的伺服器，或自己在 Codex 加了同名的表），檢查會逐一列出檔案與名稱，**pi-web 保持停止**，`upgrade.sh` 會印出兩份匯出檔的路徑。資料不會遺失：先從那些項目取出需要的內容，再自行啟動舊映像（它會像平常啟動一樣覆寫那些項目）：
+
+   ```bash
+   systemctl --user start pi-web.service
+   ```
+
 **這些匯出檔含 `models.json`、Claude 與 Codex 的登入憑證和資料卷裡的所有內容**（檔案 0600、目錄 0700）。確認 r14 正常後請刪除：
 
 ```bash
@@ -139,7 +145,7 @@ cd <保留的 r13 目錄> && ./scripts/install.sh
 # 沒有保留 r13 目錄：git worktree add ../pi-agent-r13 0.12.0-r13
 ```
 
-`rollback-runtime.sh` 會停掉 pi-web、把資料卷匯出到 `~/.local/state/woow-quadlet/pi-agent/runtime-rollback-<時間>.<代碼>/before-rollback/`（同樣含憑證，用完請刪除），再依 Runtime 自己的擁有權紀錄，只移除 Runtime 寫入的內容：`~/.claude.json` 與 `~/.codex/config.toml` 的 `pi_shared_runtime`、`mcp.json` 的 `pi_shared_memory`、`settings.json` 裡的 bundle 項目，以及它建立的 skills 連結。期間你寫入的內容都保留；`~/.claude/skills`、`~/.agents/skills` 底下的私人 skill 會移進共用 skills 目錄，r13 的整目錄 skills 連結會恢復。你改過的同名項目會保留，並在報告的 `remaining` 列出（結束碼 3）。共用記憶資料留在 `shared-runtime/`。pi-web 保持停止；若改為再啟動 r14，會重新遷移一次。
+`rollback-runtime.sh` 會停掉 pi-web、把資料卷匯出到 `~/.local/state/woow-quadlet/pi-agent/runtime-rollback-<時間>.<代碼>/before-rollback/`（同樣含憑證，用完請刪除），再依 Runtime 自己的擁有權紀錄，只移除 Runtime 寫入的內容：`~/.claude.json` 與 `~/.codex/config.toml` 的 `pi_shared_runtime`、`mcp.json` 的 `pi_shared_memory`、`settings.json` 裡的 bundle 項目，以及它建立的 skills 連結。期間你寫入的內容都保留；`~/.claude/skills`、`~/.agents/skills` 底下的私人 skill 會移進共用 skills 目錄，r13 的整目錄 skills 連結會恢復；共用目錄已有同名 skill 時，私人的那份改移到 `shared-runtime/rollback-<時間>/preserved/`，並列在報告的 `preserved`，不會覆蓋任何東西。你改過的同名項目會保留，並在報告的 `remaining` 列出（結束碼 3）。共用記憶資料留在 `shared-runtime/`。pi-web 保持停止；若改為再啟動 r14，會重新遷移一次。
 
 ### 備份與還原
 
