@@ -1,27 +1,85 @@
 # Shared Pi, Claude Code and Codex state
 
-At startup, the image runs `pi-agent-share-state.mjs` against the persistent
-`/data/pi-agent` volume. Pi, Claude Code and Codex then use one shared skills
-tree, one workspace and one Pi Web global MCP source:
+Since 0.12.0-r14 the image bundles the official shared Runtime
+([`@woowtech/pi-agent-shared-runtime`](https://github.com/WOOWTECH/pi-agent-shared-runtime)
+0.1.6, at `/opt/woow/pi-agent-shared-runtime`), the same release the PaaS and HA
+images use. Pi, Claude Code and Codex share one skills tree, one workspace and
+the Pi Web global MCP servers through it:
 
-| Shared item | Persistent source | Agent integration |
+| Shared item | Persistent source | How each agent gets it |
 | --- | --- | --- |
-| Agent Skills | `/data/pi-agent/skills` | Pi `~/.pi/agent/skills`, Claude `~/.claude/skills`, Codex/Pi `~/.agents/skills` are links to this tree |
-| Workspace files | `/data/pi-agent/workspace` | `$HOME/workspace` points to this tree; all tools can open it |
-| MCP servers | `/data/pi-agent/mcp.json` (`mcpServers`) | Pi reads it directly; Claude JSON and Codex TOML are updated from it |
+| Agent Skills | `/data/pi-agent/skills` (plus the Runtime's own `shared-host-memory` skill) | Pi reads the tree itself. Claude `~/.claude/skills`, Codex `~/.codex/skills` and `~/.agents/skills` are real directories with **one link per skill**, recorded by the Runtime |
+| Global MCP servers | `/data/pi-agent/mcp.json` (`mcpServers`) | Pi reads it directly. Claude Code and Codex get **one** MCP server, `pi_shared_runtime` (the bridge), in `~/.claude.json` and `~/.codex/config.toml` |
+| Host-local shared memory | `/data/pi-agent/shared-runtime/` | `pi_shared_memory` in `mcp.json`, reached by every agent through the bridge |
+| Workspace files | `/data/pi-agent/workspace` | `$HOME/workspace` points to this tree |
 
-Native Pi plugins/extensions stay within Pi Web and are not imported or translated for Claude Code or Codex. Skills distributed through the Pi Web Skills UI are shared because they are stored in the canonical skills tree; MCP servers configured in Pi Web are shared because its global `mcp.json` is the source of truth.
+Native Pi plugins/extensions stay within Pi Web; the bridge only exposes tools
+created from the global `mcp.json` and the shared skills.
 
-`/usr/local/bin/claude` and `/usr/local/bin/codex` are wrappers that refresh
-the translated MCP settings and skills links before every launch, for any
-caller and any PATH, then run the pinned CLI. A server added in Pi Web is
-therefore visible the next time Claude Code or Codex starts; restart a CLI
-session that was already running. The refresh preserves Claude credentials and
-unrelated settings. Codex's generated MCP block is marked in `~/.codex/config.toml`; other
-Codex settings remain intact. New Pi sessions read the canonical MCP file;
-use Pi's `/reload` after editing it in a running session.
+## The bridge and tool names
 
-Existing skills found in a former per-agent directory are copied into the
-shared tree on first startup. Claude's credential/config file is merged without
-replacing its other keys. Shared MCP names are owned by `mcp.json` and override
-same-named Claude/Codex entries.
+Claude Code and Codex no longer receive a translated copy of each `mcp.json`
+server. They start `pi_shared_runtime` (`node /opt/woow/pi-agent-shared-runtime/bin/bridge.mjs`),
+which loads Pi's own MCP adapter for the global servers and offers:
+
+| Bridge tool | Purpose |
+| --- | --- |
+| `pi_global_mcp` | list, connect and call any server from `mcp.json`: `{"connect":"<server>"}`, then `{"tool":"<server>_<tool>","args":{...}}` |
+| `pi_shared_search` | search the global MCP tools by name or description |
+| `Skill` | load a shared skill by name |
+| `pi_shared_status` | skills, global MCP names and Runtime status (read-only) |
+
+Tool names therefore change: a server `github` used to appear in Claude Code as
+`mcp__github__<tool>`; it is now reached through
+`mcp__pi_shared_runtime__pi_global_mcp`. Prompts, allow-lists or hooks that name
+the old tools need updating.
+
+## When the sync runs
+
+`pi-agent-share-state.mjs` runs `synchronizeDistribution` from the Runtime:
+
+- at every pi-web start (full sync). A failure, for example a Codex
+  `config.toml` that the Runtime's strict TOML parser rejects, is logged as
+  `WARNING: shared Runtime/skills sync failed` and pi-web starts with the
+  previous settings instead of restarting in a loop;
+- before every `claude` and `codex` launch (`/usr/local/bin/claude|codex`).
+  The wrappers set `PI_SHARED_SYNC_IF_CHANGED=1`: when none of the sync's inputs
+  changed since the last full sync (`mcp.json`, `settings.json`, the MCP map of
+  `~/.claude.json`, `~/.codex/config.toml`, the skill directories, the Runtime's
+  records) the Pi SDK is not loaded at all. A failure prints a warning and the
+  CLI starts with its previous settings. Changes inside an installed Pi
+  package's directory are picked up at the next pi-web start;
+- before a `pi` session whose data directory Omnigent supplies
+  (`pi-agent-shared-session.mjs`): that directory keeps its own auth, models and
+  MCP file and gets its own bridge entry.
+
+Restart a CLI session that was already running to see new servers or skills.
+New Pi sessions read `mcp.json` directly; use `/reload` in a running one.
+
+## Migration from 0.12.0-r13 and earlier
+
+The first Runtime start on an older volume:
+
+- retires the old per-server entries from Claude and Codex **only when they are
+  byte-identical** to what the old helper generated (`.shared-mcp-managed.json`
+  lists them). Entries you edited, unmarked Codex tables and every other setting
+  (accounts, projects, private MCP servers) stay. Copies of the files it changed
+  are kept in `/data/pi-agent/shared-runtime/distribution-backups/`;
+- replaces the old whole-directory links `~/.claude/skills -> skills` and
+  `~/.agents/skills -> skills` with real directories (recorded in
+  `shared-runtime/podman-legacy-skill-links.json`). Otherwise the Runtime would
+  write its own links into your skills tree and report every skill as a conflict;
+- adds the bundle to `settings.json` `packages` once. Removing it there removes
+  the Runtime for good; it is not re-added.
+
+`scripts/upgrade.sh` takes a stopped-volume backup before this first migration
+and restores it if the new image fails; see the README's Upgrade section.
+
+## Going back to 0.12.0-r13
+
+r13 does not know the Runtime. Started on a migrated volume it would copy
+`pi_shared_memory` into Claude and Codex and keep entries pointing at the missing
+bundle. Run `scripts/rollback-runtime.sh` from the r14 checkout first; it uses the
+Runtime's own ownership records (hashes and link receipts) to remove exactly what
+the Runtime wrote, restores the whole-directory skill links, and archives the
+records under `shared-runtime/rollback-<time>/`. See the README.

@@ -47,7 +47,7 @@
 ---
 
 ## 安裝
-**映像修訂版 0.12.0-r13** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。Pi Web 安裝的 skills、全域 MCP 與工作區檔案會供 Pi、Claude Code、Codex 共用；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。
+**映像修訂版 0.12.0-r14** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。
 
 
 需要 rootless Podman ≥ 4.9（Quadlet keep-id；已在 Ubuntu 24.04 的 4.9.3 測試），以擁有這些容器的帳號執行。不要用 `sudo`。
@@ -77,9 +77,9 @@ cd Woow_podman_pi_agent_package
 | `--no-start` | 安裝 unit 並 `daemon-reload`，但不啟動也不重啟 |
 | `--dry-run` | 只計算、驗證並報告會變更什麼，不動任何東西 |
 
-Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r13`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
+Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r14`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
 
-推送與 quadlet 映像 tag 相同的 git tag（例如 `0.12.0-r13`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
+推送與 quadlet 映像 tag 相同的 git tag（例如 `0.12.0-r14`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
 
 全新 volume 首次啟動時，背景會下載約 720MB 影片工具。**UI 全程可用。**
 
@@ -112,7 +112,34 @@ Unit 裡所有跟帳號有關的路徑都用 systemd specifier：`%h` 是家目�
 
 即使映像版本相同，預設仍先熱備份 `pi-agent-data` 和設定。請先核實可用空間及可還原的備份。熱備份期間正在寫入的檔案可能不一致。明確指定 `--no-backup` 會略過匯出。僅更新套件時沿用本機映像，忽略 `--prune`。
 
-安裝程式在啟動、健康檢查及基本功能測試通過後才更新 Cockpit 的來源目錄。使用 `--no-start` 時，會在 systemd 重新載入成功後記錄來源，尚未驗證服務健康。升級失敗會嘗試還原單元、安裝清單、待重啟紀錄、目錄指標及提交記錄。升級前與回復重啟前都會核對原先執行中的映像 ID，回復後再次核對實際執行的映像。若無法確認，請保留現場並人工檢查。資料卷不會自動還原。重試前請核對現役服務與備份，回復若失敗須人工處理。
+安裝程式在啟動、健康檢查及基本功能測試通過後才更新 Cockpit 的來源目錄。使用 `--no-start` 時，會在 systemd 重新載入成功後記錄來源，尚未驗證服務健康。升級失敗會嘗試還原單元、安裝清單、待重啟紀錄、目錄指標及提交記錄。升級前與回復重啟前都會核對原先執行中的映像 ID，回復後再次核對實際執行的映像。若無法確認，請保留現場並人工檢查。除了下面第一次共用 Runtime 遷移以外，資料卷不會自動還原。重試前請核對現役服務與備份，回復若失敗須人工處理。
+
+#### 第一次升級到共用 Runtime（0.12.0-r13 或更舊 → r14）
+
+Runtime 會改寫資料卷裡 Claude Code、Codex 的 MCP 登記與 skills 連結（見 [docs/shared-agent-state.md](docs/shared-agent-state.md)）。為了讓舊映像隨時能在自己的資料上再跑起來，這次 `upgrade.sh` 會另外做**冷備份**，即使指定 `--no-backup` 也一樣：
+
+1. 先確認 `~/.local/state/woow-quadlet/pi-agent/` 所在的檔案系統至少有資料卷大小兩倍的可用空間；不夠就在停機前停下。
+2. 停掉 pi-web，把停止中的資料卷匯出到 `~/.local/state/woow-quadlet/pi-agent/upgrade-<時間>.<代碼>/before-runtime/pi-agent-data-<ts>.tar`（附 `.sha256`），再切換映像。
+3. 新映像失敗時，還原舊單元、用 `before-runtime` 還原資料卷，再以舊映像啟動。失敗版本到那時為止寫入的內容（包括它運作期間你做的修改）另外匯出到同一目錄的 `after-runtime/`，不會自動併回；需要的話用 `tar -xf` 取出。
+
+**這些匯出檔含 `models.json`、Claude 與 Codex 的登入憑證和資料卷裡的所有內容**（檔案 0600、目錄 0700）。確認 r14 正常後請刪除：
+
+```bash
+ls -d ~/.local/state/woow-quadlet/pi-agent/upgrade-*/before-runtime ~/.local/state/woow-quadlet/pi-agent/upgrade-*/after-runtime
+rm -rf ~/.local/state/woow-quadlet/pi-agent/upgrade-<時間>.<代碼>/{before-runtime,after-runtime}
+```
+
+#### 升級成功後要退回 r13
+
+不要直接在已遷移的資料卷上啟動 r13：r13 不認得 Runtime，會留下指向不存在檔案的項目。請在 r14 映像還在時，從 r14 的目錄執行：
+
+```bash
+./scripts/rollback-runtime.sh            # 會要求確認；沒有終端機時加 --yes
+cd <保留的 r13 目錄> && ./scripts/install.sh
+# 沒有保留 r13 目錄：git worktree add ../pi-agent-r13 0.12.0-r13
+```
+
+`rollback-runtime.sh` 會停掉 pi-web、把資料卷匯出到 `~/.local/state/woow-quadlet/pi-agent/runtime-rollback-<時間>.<代碼>/before-rollback/`（同樣含憑證，用完請刪除），再依 Runtime 自己的擁有權紀錄，只移除 Runtime 寫入的內容：`~/.claude.json` 與 `~/.codex/config.toml` 的 `pi_shared_runtime`、`mcp.json` 的 `pi_shared_memory`、`settings.json` 裡的 bundle 項目，以及它建立的 skills 連結。期間你寫入的內容都保留；`~/.claude/skills`、`~/.agents/skills` 底下的私人 skill 會移進共用 skills 目錄，r13 的整目錄 skills 連結會恢復。你改過的同名項目會保留，並在報告的 `remaining` 列出（結束碼 3）。共用記憶資料留在 `shared-runtime/`。pi-web 保持停止；若改為再啟動 r14，會重新遷移一次。
 
 ### 備份與還原
 
@@ -143,7 +170,7 @@ cd Woow_podman_pi_agent_package && git pull
 ./scripts/install.sh                # 接管舊 unit、保留副本、pi-web 重啟一次
 ```
 
-舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.12.0-r13`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
+舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.12.0-r14`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
 
 ---
 
@@ -179,10 +206,11 @@ rootfs/usr/local/bin/      pi 啟動器、執行環境、進入點、影片工�
 scripts/
   install.sh               建映像、渲染、安裝、有變才重啟、smoke
   upgrade.sh               備份、建置、切換、smoke、自動回滾
+  rollback-runtime.sh      退回 r13 前移除共用 Runtime 寫入的內容
   backup.sh restore.sh     pi-agent-data 匯出 / 匯入
   uninstall.sh             移除，除非 --purge 否則保留 volume
   render-args.sh           由 env 檔計算出的值（與 tests/dryrun.sh 共用）
-  common.sh                接手舊版 install.sh 留下的 helper unit
+  common.sh                接手舊版 install.sh 留下的 helper unit；備份空間檢查
   reset-video-tools.sh     重設影片工具一次（設定頁的維護動作）
   settings.py              Cockpit 設定頁的入口（只呼叫 lib/woow_app_settings.py）
   lib/quadlet-lib.sh       vendored 的 WOOWTECH Quadlet 函式庫（不要修改；CI 會檢查雜湊）

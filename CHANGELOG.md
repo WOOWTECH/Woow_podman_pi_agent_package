@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.12.0-r14
+
+- Bundle the official shared Runtime 0.1.6 used by the PaaS and HA images
+  (`/opt/woow/pi-agent-shared-runtime`, version set once by the Containerfile's
+  `PI_SHARED_RUNTIME_VERSION`). Claude Code, Codex and independent Pi workspaces
+  share the same global MCP bridge, skills and host-local memory. Migration
+  retires provably unchanged legacy MCP definitions and preserves private
+  configuration, workspaces and provider accounts.
+- **Tool names change:** Claude Code and Codex now reach the Pi Web global MCP
+  servers through one `pi_shared_runtime` bridge entry (`pi_global_mcp`,
+  `pi_shared_search`, `Skill`, `pi_shared_status`) instead of one native entry
+  per server, e.g. `mcp__github__<tool>` becomes
+  `mcp__pi_shared_runtime__pi_global_mcp`. Update prompts, allow-lists or hooks
+  that name the old tools. See docs/shared-agent-state.md.
+- The r13 whole-directory `~/.claude/skills` and `~/.agents/skills` links become
+  real directories with one link per skill, so the Runtime reports no conflicts
+  and writes nothing into `/data/pi-agent/skills`.
+- On the first Runtime migration, `upgrade.sh` checks for twice the volume's size
+  of free space, then snapshots the stopped volume (`before-runtime/`). A failed
+  switch restores the previous image and its original data, with a separate
+  export of the failed version's data (`after-runtime/`), including writes made
+  while it served. Both contain credentials; the README says how to remove them.
+- New `scripts/rollback-runtime.sh`: after a successful upgrade, removes exactly
+  what the Runtime wrote (by its own hash and link records) and restores the r13
+  skill links, so 0.12.0-r13 can run on the volume again with every user write.
+- pi-web no longer crash-loops when the Runtime sync fails at start (for
+  example a Codex `config.toml` with a duplicate key): it logs a warning and
+  starts, like the `claude`/`codex` wrappers.
+- The `claude`/`codex` wrappers skip the Runtime sync when none of its inputs
+  changed (about 0.9 s saved per launch on x86-64; the arm64 figure is in the
+  publish job's summary).
+- `restore.sh` accepts a pi-web unit that is not loaded (after `uninstall.sh`
+  kept the volume); the publish workflow also runs for `scripts/` changes; a new
+  `upgrade-host` workflow installs r13 and exercises the real upgrade, rollback
+  and failure-recovery paths on rootless Podman with systemd --user.
+
 ## 0.12.0-r13
 
 - Settings look: the Omnigent, Agent Connect and AI 帳號 tabs now use Pi Web's own settings styles (type sizes, fields, buttons, help text, spacing) and follow Pi Web's theme (light, dark, mist, rose, pine); these pages used to show the browser's default white style. The status line stays at the top; AI 帳號 marks the account in use with a dot and "使用中"; "移除", "停止服務" and "取消此主機連線" are red; states are shown in Chinese; wording matches Pi Web (外掛, 模型). Features, fields and buttons are unchanged. The "Agent Connect" tab label, wider than a native tab, no longer overlaps "Omnigent": only that tab widens to fit its label (settings patch v6). Same change as HA 0.15.40.
