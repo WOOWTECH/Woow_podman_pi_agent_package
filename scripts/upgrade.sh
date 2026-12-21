@@ -7,7 +7,7 @@
 #
 #   (default)    hot export of pi-agent-data to ~/backups/pi-agent before anything changes
 #                (a few GB; see scripts/backup.sh)
-#   --no-backup  skip that export
+#   --no-backup  skip the hot export. A Runtime migration still takes a stopped-volume backup.
 #   --prune      after an image change, delete the previous base and host image tags
 #
 # Steps: build the new images while the old pi-web keeps serving -> keep copies of the
@@ -21,6 +21,8 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=render-args.sh
 . "$REPO/scripts/render-args.sh"
+# shellcheck source=common.sh
+. "$REPO/scripts/common.sh"
 
 APP=pi-agent
 ENV_FILE=$HOME/.config/$APP/$APP.env
@@ -119,6 +121,27 @@ for f in "${files[@]}"; do
 done
 printf '%s\n' "$prev_image" >"$rb/image"
 
+# The first shared Runtime changes persistent Claude and Codex registrations.
+# An old image needs the pre-migration volume, independently of the Quadlet files.
+runtime_label='{{ index .Labels "io.woowtech.pi-agent.shared-runtime" }}'
+before_volume=''
+if [[ $new_image != "$prev_image" ]]; then
+  old_runtime=$(podman image inspect --format "$runtime_label" "$prev_image") || ql_die "cannot identify the previous image's Runtime"
+  new_runtime=$(podman image inspect --format "$runtime_label" "$target_id") || ql_die "cannot identify the target image's Runtime"
+  if [[ $new_runtime =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ! $old_runtime =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && podman volume exists pi-agent-data; then
+    # This export, plus the failed version's export on a failed switch, both
+    # contain provider credentials. Check room for both before any downtime.
+    pi_require_backup_space pi-agent-data "$rb" 2
+    ql_info "first shared Runtime migration: pi-web stops for a stopped-volume backup in $rb/before-runtime"
+    systemctl --user stop pi-web.service || ql_die "could not stop pi-web for the pre-migration backup"
+    if ! volume_users=$(podman ps --filter volume=pi-agent-data --format '{{.Names}}') || [[ -n $volume_users ]] ||
+      ! before_volume=$(ql_backup_volume pi-agent-data "$rb/before-runtime"); then
+      if [[ $initial_state == active ]]; then systemctl --user start pi-web.service; fi
+      ql_die "could not take a stopped-volume backup; upgrade stopped before switching images"
+    fi
+  fi
+fi
+
 # 3. switch
 if PI_UPGRADE_IMAGE_ID=$target_id bash "$REPO/scripts/install.sh" --no-build; then
   ql_info "upgraded pi-web: $prev_image -> $new_image (rollback copies: $rb)"
@@ -163,6 +186,22 @@ for f in "${files[@]}"; do
   changed=1
 done
 now=$(systemctl --user show --property=ActiveState --value pi-web.service)
+if [[ -n $before_volume ]]; then
+  # The rebased units must be reloaded before anything starts. Retain the failed
+  # image's final volume separately so late private writes are recoverable.
+  if [[ $initial_state == active ]]; then check_previous_image; fi
+  systemctl --user daemon-reload
+  PI_RESTORE_SAFETY_DIR="$rb/after-runtime" bash "$REPO/scripts/restore.sh" --yes --no-start "$before_volume" \
+    || ql_die "could not restore the pre-migration volume; preserve $rb for recovery"
+  ql_warn "The failed Runtime volume was saved under $rb/after-runtime."
+  if [[ $initial_state == active ]]; then
+    podman run --rm --network none --userns keep-id --user "$(id -u):$(id -g)" --security-opt no-new-privileges \
+      --entrypoint /usr/bin/node -v pi-agent-data:/data/pi-agent:ro,nocopy "$target_id" \
+      /usr/local/bin/pi-agent-check-legacy-rollback.mjs \
+      || ql_die "the previous image is stopped; inspect the verified rollback exports in $rb"
+  fi
+  now=inactive
+fi
 if [[ $initial_state == inactive ]]; then
   if [[ $now != inactive ]]; then systemctl --user stop pi-web.service; fi
   systemctl --user daemon-reload
