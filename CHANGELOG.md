@@ -35,6 +35,12 @@
   kept the volume); the publish workflow also runs for `scripts/` changes; a new
   `upgrade-host` workflow installs r13 and exercises the real upgrade, rollback
   and failure-recovery paths on rootless Podman with systemd --user.
+- Settings → AI 帳號: `store.mjs` is byte-identical with Native 0.2.22 again. It
+  gains two options that Podman does not use: `linkPolicy: 'contain'` (a login
+  file that is a link out of the install is replaced, never written through)
+  and `claudeCredentials` (macOS keychain). Podman keeps the default, `follow`,
+  so logins, switches and sign-out behave exactly as in r13. CI runs the ported
+  `tests/ai-accounts-contain.test.mjs` (7 tests) beside the 18 page tests.
 
 ## 0.12.0-r13
 
