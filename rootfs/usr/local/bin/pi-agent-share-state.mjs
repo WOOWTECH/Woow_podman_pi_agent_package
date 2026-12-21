@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const data = process.env.PI_AGENT_DATA_DIR || process.env.PI_CODING_AGENT_DIR || "/data/pi-agent";
 const home = process.env.HOME || path.join(data, "home");
+const imageLauncher = fileURLToPath(import.meta.url) === "/usr/local/bin/pi-agent-share-state.mjs";
+// Must equal ARG PI_SHARED_RUNTIME_VERSION in the Containerfile (tests/shared-runtime-version.test.mjs).
+const SHARED_RUNTIME_VERSION = "0.1.6";
+const bundle = process.env.PI_SHARED_RUNTIME_BUNDLE_DIR || (imageLauncher ? "/opt/woow/pi-agent-shared-runtime" : null);
 const skills = path.join(data, "skills");
 const workspace = path.join(data, "workspace");
 const piExtensions = path.join(data, "plugins/pi");
@@ -15,6 +21,167 @@ const managedList = path.join(data, ".shared-mcp-managed.json");
 const previousSkillLinks = path.join(data, ".shared-plugin-skills.json");
 
 function ensureDir(dir) { mkdirSync(dir, { recursive: true, mode: 0o700 }); }
+
+function linkIfMissing(target, link) {
+  ensureDir(path.dirname(link));
+  try { symlinkSync(target, link, "dir"); }
+  catch (error) { if (error.code !== "EEXIST") throw error; }
+}
+
+function readOrNull(file) {
+  try { return readFileSync(file, "utf8"); }
+  catch (error) { if (error.code === "ENOENT") return null; throw error; }
+}
+
+// Everything synchronizeDistribution reads for the global (HOME) scope, and
+// the parts of its own outputs that it would rewrite. Claude rewrites unrelated
+// fields of .claude.json constantly, so only its MCP map counts. Installed Pi
+// packages are covered by settings.json; pi-web start always runs a full sync.
+function syncInputs(dataDir, state) {
+  const hash = createHash("sha256");
+  const add = (value) => hash.update(`${JSON.stringify(value)}\n`);
+  add([bundle, SHARED_RUNTIME_VERSION, process.execPath, dataDir, home]);
+  for (const file of [path.join(dataDir, "settings.json"), path.join(dataDir, "mcp.json"), path.join(dataDir, ".shared-mcp-managed.json"),
+    path.join(home, ".codex/config.toml"), path.join(state, "last-sync.json"), path.join(state, "distribution-seed.json"),
+    path.join(state, "memory-server.json")]) add([file, readOrNull(file)]);
+  const claude = readOrNull(path.join(home, ".claude.json"));
+  add(claude === null ? null : JSON.parse(claude).mcpServers ?? null);
+  const entry = (file) => {
+    try {
+      const info = lstatSync(file);
+      return [info.isSymbolicLink() ? `l:${readlinkSync(file)}` : info.isDirectory() ? "d" : "f", info.mtimeMs, info.size];
+    } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  };
+  for (const dir of [path.join(dataDir, "skills"), path.join(home, ".claude/skills"), path.join(home, ".agents/skills"), path.join(home, ".codex/skills")]) {
+    add([dir, entry(dir)]);
+    let names = [];
+    try { names = readdirSync(dir).sort(); }
+    catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
+    for (const name of names) {
+      let skillFile = null;
+      try { const info = statSync(path.join(dir, name, "SKILL.md")); skillFile = [info.mtimeMs, info.size]; }
+      catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
+      add([name, entry(path.join(dir, name)), skillFile]);
+    }
+  }
+  return hash.digest("hex");
+}
+
+// 0.12.0-r13 and earlier linked whole provider skill directories to the shared
+// skills directory. The Runtime links each skill instead; through a whole
+// directory link it would write its own links into the user's skills and report
+// every shared skill as a conflict. Replace only links that point exactly at the
+// shared directory; rollback-runtime restores them.
+function adoptLegacySkillLinks(dataDir, state) {
+  const canonical = path.resolve(dataDir, "skills");
+  const converted = [];
+  for (const rel of [".claude/skills", ".agents/skills"]) {
+    const link = path.join(home, rel);
+    let info;
+    try { info = lstatSync(link); } catch (error) { if (error.code === "ENOENT") continue; throw error; }
+    if (!info.isSymbolicLink() || path.resolve(path.dirname(link), readlinkSync(link)) !== canonical) continue;
+    unlinkSync(link);
+    try { mkdirSync(link, { mode: 0o700 }); }
+    catch (error) { if (error.code !== "EEXIST" || !lstatSync(link).isDirectory()) throw error; }
+    converted.push(rel);
+  }
+  if (!converted.length) return;
+  const record = path.join(state, "podman-legacy-skill-links.json");
+  const previous = JSON.parse(readOrNull(record) || "{}").converted || [];
+  atomicWrite(record, `${JSON.stringify({ schema: 1, target: canonical, converted: [...new Set([...previous, ...converted])] }, null, 2)}\n`);
+}
+
+// `pi install` and the skills CLI write to ~/.pi/agent/skills, which is a link
+// to the shared skills directory. Where it is a real folder instead (a volume
+// whose first sync failed, or a user who replaced the link), merge it once, as
+// 0.12.0-r13's pi-web-start.sh did, but without its `cp -an` + `rm -rf`: an
+// entry moves only when the shared directory has no entry of that name (hard
+// link, rename and symlink creation all refuse to replace one). Entries left
+// over are never overwritten: the folder keeps them under a dated name beside
+// it, and shared-runtime/podman-pi-skills-merge.json records the outcome.
+function mergePiSkills(dataDir, state) {
+  const folder = path.join(home, ".pi/agent/skills");
+  const target = path.join(dataDir, "skills");
+  let info;
+  try { info = lstatSync(folder); } catch (error) { if (error.code === "ENOENT") return; throw error; }
+  if (info.isSymbolicLink() || !info.isDirectory()) return;
+  ensureDir(target);
+  const merged = [];
+  for (const name of readdirSync(folder)) {
+    const from = path.join(folder, name), to = path.join(target, name);
+    try {
+      if (lstatSync(to, { throwIfNoEntry: false })) continue;
+      const entry = lstatSync(from);
+      if (entry.isSymbolicLink()) { symlinkSync(path.resolve(folder, readlinkSync(from)), to); unlinkSync(from); }
+      else if (entry.isDirectory()) renameSync(from, to);
+      else { linkSync(from, to); unlinkSync(from); }
+      merged.push(name);
+    } catch (error) {
+      // Another launch merged it first, it appeared meanwhile, or it lives on another file system: leave it.
+      if (!["ENOENT", "EEXIST", "ENOTEMPTY", "EXDEV", "EPERM"].includes(error.code)) throw error;
+    }
+  }
+  let kept = [];
+  try { kept = readdirSync(folder).sort(); } catch (error) { if (error.code !== "ENOENT") throw error; }
+  let keptAt = null;
+  try {
+    if (kept.length) {
+      keptAt = `${folder}-not-merged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      renameSync(folder, keptAt);
+    } else rmdirSync(folder);
+  } catch (error) { if (!["ENOENT", "ENOTEMPTY"].includes(error.code)) throw error; keptAt = null; }
+  linkIfMissing(target, folder);
+  if (!merged.length && !kept.length) return;
+  const record = path.join(state, "podman-pi-skills-merge.json");
+  const previous = JSON.parse(readOrNull(record) || "{}").merges || [];
+  atomicWrite(record, `${JSON.stringify({ schema: 1, merges: [...previous, { at: new Date().toISOString(), merged, kept, keptAt }] }, null, 2)}\n`);
+  console.log(`Merged ${merged.length} skill(s) from ${folder} into ${target}` +
+    (kept.length ? `; ${kept.length} with a name already in use kept in ${keptAt ?? folder}: ${kept.join(", ")}` : ""));
+}
+
+if (bundle) {
+  const packageFile = path.join(bundle, "package.json");
+  const pkg = JSON.parse(readFileSync(packageFile, "utf8"));
+  if (pkg.name !== "@woowtech/pi-agent-shared-runtime" || pkg.version !== SHARED_RUNTIME_VERSION) {
+    throw new Error("Unexpected image shared runtime");
+  }
+  const dataDir = process.env.PI_SHARED_DATA_DIR || data;
+  const loc = { data: dataDir, home, state: path.join(dataDir, "shared-runtime") };
+  const stamp = path.join(loc.state, "podman-sync-inputs.json");
+  // Podman's original convenience paths. A real ~/.pi/agent/skills folder is
+  // merged (above); any other preexisting file, directory or symlink stays.
+  // This runs before the sync, so a failed sync still leaves the links in
+  // place and merged skills take part in this sync.
+  mergePiSkills(dataDir, loc.state);
+  for (const [dir, link] of [["skills", ".pi/agent/skills"], ["plugins/pi", ".pi/agent/extensions"], ["workspace", "workspace"]]) {
+    const target = path.join(dataDir, dir);
+    ensureDir(target);
+    linkIfMissing(target, path.join(home, link));
+  }
+  // The claude and codex wrappers run this before every launch. Loading the Pi
+  // SDK costs about a second on the H618 boxes; skip it when nothing changed.
+  if (process.env.PI_SHARED_SYNC_IF_CHANGED === "1") {
+    let unchanged = false;
+    try { unchanged = JSON.parse(readOrNull(stamp) || "{}").inputs === syncInputs(dataDir, loc.state); }
+    catch { unchanged = false; }
+    if (unchanged) {
+      console.log("Shared runtime: unchanged");
+      process.exit(0);
+    }
+  }
+  process.env.PI_SHARED_BRIDGE = "1";
+  const { sdk } = await import(pathToFileURL(path.join(bundle, "src/pi.mjs")).href);
+  await sdk();
+  const { seedDistribution, synchronizeDistribution } = await import(pathToFileURL(path.join(bundle, "src/distribution.mjs")).href);
+  rmSync(stamp, { force: true });
+  const registration = await seedDistribution(loc);
+  if (registration.status === "enabled") adoptLegacySkillLinks(dataDir, loc.state);
+  const result = await synchronizeDistribution({ loc });
+  if (result.status === "ready") atomicWrite(stamp, `${JSON.stringify({ schema: 1, inputs: syncInputs(dataDir, loc.state) })}\n`);
+  console.log(`Shared runtime: ${result.status || (result.busy ? "busy" : "unknown")}`);
+  process.exit(0);
+}
+
 function atomicWrite(file, contents) {
   ensureDir(path.dirname(file));
   const tmp = `${file}.${process.pid}.tmp`;

@@ -1,0 +1,87 @@
+# Real host upgrade: install the published 0.12.0-r13 with its own scripts/install.sh, then
+# run this checkout's scripts/upgrade.sh (success path), scripts/rollback-runtime.sh back to
+# r13, and scripts/upgrade.sh with a candidate that fails after serving (recovery path, also
+# after an MCP edit in Pi Web, and the refused restart over a hand-edited entry).
+# Rootless Podman 4.9 under systemd --user with linger, as on the WOOWTECH hosts; arm64,
+# because the published r13 image is arm64 (H618 boxes), so r13 is not rebuilt here.
+# quadlet-ci.yml is vendored and checksummed, so this lives in its own file.
+name: upgrade-host
+
+on:
+  pull_request:
+    paths:
+      - 'Containerfile'
+      - 'Containerfile.host-control'
+      - 'cli-runtime/**'
+      - 'candidate-packages/**'
+      - 'config/**'
+      - 'patches/**'
+      - 'quadlet/**'
+      - 'rootfs/**'
+      - 'scripts/**'
+      - 'systemd/**'
+      - 'tests/**'
+      - '.github/workflows/upgrade-host.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  r13-to-candidate:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Backup space precheck (unit)
+        run: bash tests/backup-space.sh
+
+      - name: Rootless Podman with a lingering systemd --user manager
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap
+          podman --version
+          grep -q "^$USER:" /etc/subuid || sudo usermod --add-subuids 100000-165535 "$USER"
+          grep -q "^$USER:" /etc/subgid || sudo usermod --add-subgids 100000-165535 "$USER"
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          for _ in $(seq 1 60); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user is-system-running || true
+          df -h / "$RUNNER_TEMP"
+
+      - name: The 0.12.0-r13 checkout
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/tags/0.12.0-r13:refs/tags/0.12.0-r13
+          git worktree add "$RUNNER_TEMP/r13" 0.12.0-r13
+
+      - name: r13 install, upgrade, manual rollback, failed upgrade with recovery
+        run: bash tests/upgrade-host.sh "$RUNNER_TEMP/r13"
+
+      - name: Service state on failure
+        if: failure()
+        run: |
+          systemctl --user status pi-web.service --no-pager || true
+          journalctl --user -u pi-web.service -n 150 --no-pager || true
+          podman ps -a || true
+          podman logs --tail 100 pi-web || true
+          df -h / "$RUNNER_TEMP" || true
+
+      - name: Keep the step logs (synthetic data only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-host-logs
+          path: ${{ runner.temp }}/upgrade-host-logs
+          if-no-files-found: ignore
+          retention-days: 14

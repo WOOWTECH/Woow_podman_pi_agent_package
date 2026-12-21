@@ -41,7 +41,12 @@ DATA_DIR="${PI_AGENT_DATA_DIR:-/data/pi-agent}"
 log() { printf '[pi-web] %s\n' "$*"; }
 
 mkdir -p "${DATA_DIR}/sessions" "${DATA_DIR}/home" "${DATA_DIR}/skills" "${DATA_DIR}/rclone"
-PI_AGENT_DATA_DIR="${DATA_DIR}" node /usr/local/bin/pi-agent-share-state.mjs
+# Like the claude/codex wrappers: a failed Runtime sync (for example a Codex
+# config.toml the strict TOML parser rejects) must not crash-loop pi-web under
+# Restart=always. The CLIs keep their previous settings; the next launch retries.
+if ! PI_AGENT_DATA_DIR="${DATA_DIR}" node /usr/local/bin/pi-agent-share-state.mjs; then
+  log "WARNING: shared Runtime/skills sync failed (see above); starting pi-web with the previous settings"
+fi
 
 # --- Credential file modes ----------------------------------------------------
 # A repair pass, not the guarantee: umask above is what keeps newly created
@@ -55,24 +60,6 @@ PI_AGENT_DATA_DIR="${DATA_DIR}" node /usr/local/bin/pi-agent-share-state.mjs
 for f in models.json models-store.json auth.json rclone/rclone.conf; do
   [ -f "${DATA_DIR}/${f}" ] && chmod 600 "${DATA_DIR}/${f}" || true
 done
-
-# --- Skills path bridge -------------------------------------------------------
-# pi-web reads skills from ${PI_CODING_AGENT_DIR}/skills, but the `skills` CLI
-# (and `pi install`) writes to the agent's own home at $HOME/.pi/agent/skills.
-# On the HA add-on those happen to coincide; here they do not, so an install
-# succeeds and then the skill never shows up in a session. Bridge the two with
-# a symlink, migrating anything already written to the wrong side.
-AGENT_SKILLS_DIR="${HOME}/.pi/agent/skills"
-mkdir -p "$(dirname "${AGENT_SKILLS_DIR}")"
-if [ -d "${AGENT_SKILLS_DIR}" ] && [ ! -L "${AGENT_SKILLS_DIR}" ]; then
-  log "migrating existing skills from ${AGENT_SKILLS_DIR} into ${DATA_DIR}/skills"
-  cp -an "${AGENT_SKILLS_DIR}/." "${DATA_DIR}/skills/" 2>/dev/null || true
-  rm -rf "${AGENT_SKILLS_DIR}"
-fi
-if [ ! -e "${AGENT_SKILLS_DIR}" ]; then
-  ln -sfn "${DATA_DIR}/skills" "${AGENT_SKILLS_DIR}"
-  log "skills bridged: ${AGENT_SKILLS_DIR} -> ${DATA_DIR}/skills"
-fi
 
 # --- Video tools reset (maintenance escape hatch) -----------------------------
 # Ported from the add-on's reset_video_tools option. Without it, recovering a

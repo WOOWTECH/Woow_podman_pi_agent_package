@@ -6,6 +6,9 @@ image=${1:?image required}
 test "$(id -u)" != 0
 runtime=(--userns keep-id --user "$(id -u):$(id -g)" --security-opt no-new-privileges)
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
+  -e PI_SHARED_TEST_LAUNCHER=/usr/local/bin/pi-agent-share-state.mjs \
+  -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node --test /opt/image-tests/shared-runtime.mjs
+podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node /opt/image-tests/paseo-image-smoke.mjs
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node /opt/image-tests/omnigent-image-smoke.mjs

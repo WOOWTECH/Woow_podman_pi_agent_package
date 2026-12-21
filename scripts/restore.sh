@@ -2,10 +2,11 @@
 # scripts/restore.sh: replace the contents of the pi-agent-data volume with an export made
 # by scripts/backup.sh, then start pi-web and run the smoke checks.
 #
-#   scripts/restore.sh <pi-agent-data-YYYYmmdd-HHMMSS.tar> [--yes] [--no-safety-backup]
+#   scripts/restore.sh <pi-agent-data-YYYYmmdd-HHMMSS.tar> [--yes] [--no-safety-backup] [--no-start]
 #
 #   --yes               do not ask for confirmation (required without a terminal)
 #   --no-safety-backup  do not export the current contents first
+#   --no-start          leave pi-web stopped after the import
 #
 # Destructive: everything in pi-agent-data is replaced. By default the current contents
 # are exported to ~/backups/pi-agent/pre-restore/ first. Units and the env file are not
@@ -20,18 +21,19 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/common.sh"
 
 VOLUME=pi-agent-data
-archive='' yes=0 safety=1
+archive='' yes=0 safety=1 no_start=0
 while (($#)); do
   case $1 in
     --yes) yes=1 ;;
     --no-safety-backup) safety=0 ;;
-    -h | --help) sed -n '2,13p' "$0"; exit 0 ;;
+    --no-start) no_start=1 ;;
+    -h | --help) sed -n '2,14p' "$0"; exit 0 ;;
     -*) ql_die "unknown option $1 (see --help)" ;;
     *) [[ -z $archive ]] || ql_die "one archive only"; archive=$1 ;;
   esac
   shift
 done
-[[ -n $archive ]] || ql_die "usage: scripts/restore.sh <pi-agent-data-*.tar> [--yes]"
+[[ -n $archive ]] || ql_die "usage: scripts/restore.sh <pi-agent-data-*.tar> [--yes] [--no-start]"
 [[ -f $archive ]] || ql_die "$archive not found"
 ql_require_rootless
 ql_lock pi-agent
@@ -49,13 +51,21 @@ if ((!yes)); then
   [[ $answer == restore ]] || ql_die "aborted; nothing was changed"
 fi
 
-systemctl --user stop pi-web.service || true
+# A unit that is not loaded (for example after uninstall.sh kept the volume) has
+# nothing to stop; any other failure must not continue to the import.
+if ! systemctl --user stop pi-web.service; then
+  [[ $(systemctl --user show --property=LoadState --value pi-web.service) == not-found ]] ||
+    ql_die "could not stop pi-web.service; nothing was changed"
+  ql_info "pi-web.service is not loaded; nothing to stop"
+fi
 if podman container exists pi-web >/dev/null 2>&1; then
   ql_die "a pi-web container still exists after stopping the unit; remove it first (podman rm pi-web)"
 fi
 if ((safety)) && podman volume exists "$VOLUME" >/dev/null 2>&1; then
+  users=$(podman ps --filter "volume=$VOLUME" --format '{{.Names}}') || ql_die "cannot determine volume users"
+  [[ -z $users ]] || ql_die "volume $VOLUME is still in use"
   ql_info "exporting the current contents first"
-  ql_backup_volume "$VOLUME" "$HOME/backups/pi-agent/pre-restore" >/dev/null
+  ql_backup_volume "$VOLUME" "${PI_RESTORE_SAFETY_DIR:-$HOME/backups/pi-agent/pre-restore}" >/dev/null
 fi
 if podman volume exists "$VOLUME" >/dev/null 2>&1; then
   podman volume rm "$VOLUME" >/dev/null || ql_die "cannot remove volume $VOLUME (still used by a container?)"
@@ -63,6 +73,7 @@ fi
 pi_create_data_volume "$VOLUME" >/dev/null
 podman volume import "$VOLUME" "$archive" || ql_die "podman volume import failed; the volume is empty now. Retry, or import the pre-restore export"
 ql_info "restored $VOLUME from $archive"
+if ((no_start)); then exit 0; fi
 systemctl --user start pi-web.service
 QL_HEALTH_ACTIVE=1 ql_wait_container_healthy pi-web 600 || ql_die "pi-web is not healthy after the restore"
 bash "$REPO/tests/smoke.sh"

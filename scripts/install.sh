@@ -265,6 +265,13 @@ QL_HEALTH_ACTIVE=1 ql_wait_container_healthy "$CONTAINER" "$HEALTH_TIMEOUT" \
   || ql_die "pi-web did not become healthy; see: journalctl --user -u pi-web.service -n 100; podman logs --tail 100 pi-web"
 ql_wait_http "http://127.0.0.1:$PORT/api/home" '200' 120 || ql_die "http://127.0.0.1:$PORT/api/home does not answer 200"
 bash "$REPO/tests/smoke.sh" || ql_die "tests/smoke.sh failed"
+# Test hook for tests/upgrade-host.sh (CI only; unset everywhere else): a command run
+# while the new pi-web serves, after its checks. A nonzero exit is a failed install, so
+# upgrade.sh's real recovery path runs (volume restore, previous image, smoke).
+if [[ -n ${PI_INSTALL_TEST_AFTER_START:-} ]]; then
+  ql_warn "running test hook PI_INSTALL_TEST_AFTER_START"
+  bash -c "$PI_INSTALL_TEST_AFTER_START" || ql_die "test hook PI_INSTALL_TEST_AFTER_START failed"
+fi
 
 # ---- 8. exposure report (read-only) --------------------------------------------------------
 # Read the listener list once: `... | grep -vq` exits at the first non-loopback listener, the

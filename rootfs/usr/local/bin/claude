@@ -10,6 +10,8 @@
 #
 # The sync summary goes to /dev/null so `claude` output stays machine-readable;
 # a failed sync is reported and the CLI still starts with its previous settings.
-node /usr/local/bin/pi-agent-share-state.mjs >/dev/null \
+# PI_SHARED_SYNC_IF_CHANGED skips the Runtime sync (and its Pi SDK load) when
+# none of its inputs changed since the last full sync; pi-web start always runs it.
+PI_SHARED_SYNC_IF_CHANGED=1 node /usr/local/bin/pi-agent-share-state.mjs >/dev/null \
   || echo "pi-agent: shared MCP/skills sync failed; starting claude with its previous settings" >&2
 exec /opt/pi-clis/claude/node_modules/.bin/claude "$@"

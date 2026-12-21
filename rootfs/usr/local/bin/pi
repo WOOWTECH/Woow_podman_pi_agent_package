@@ -39,4 +39,12 @@ fi
 # shellcheck source=/dev/null
 [ -r /usr/local/bin/pi-agent-env.sh ] && source /usr/local/bin/pi-agent-env.sh
 
+# Omnigent may supply a separate Pi data directory for this session.
+if [ -n "${PI_CODING_AGENT_DIR:-}" ] && [ "${PI_CODING_AGENT_DIR:-}" != "${PI_AGENT_DATA_DIR:-}" ]; then
+  PI_SHARED_DATA_DIR="${PI_SHARED_DATA_DIR:-${PI_AGENT_DATA_DIR}}" \
+    PI_SHARED_RUNTIME_BUNDLE_DIR="${PI_SHARED_RUNTIME_BUNDLE_DIR:-/opt/woow/pi-agent-shared-runtime}" \
+    node /usr/local/bin/pi-agent-shared-session.mjs >/dev/null \
+    || echo "pi-agent: shared session sync failed; starting pi with previous settings" >&2
+fi
+
 exec node "${CLI}" "$@"

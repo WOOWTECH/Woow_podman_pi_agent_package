@@ -6,7 +6,7 @@
 #   <tag>       full image (VIDEO_TOOLS=1)
 #   <tag>-slim  PI_VIDEO_TOOLS=false image (VIDEO_TOOLS=0), as install.sh names it
 #
-# Trigger: push a git tag equal to the quadlet's image tag, e.g. `git tag 0.12.0-r13`.
+# Trigger: push a git tag equal to the quadlet's image tag, e.g. `git tag 0.12.0-r14`.
 # A tag already on GHCR is never overwritten; bump -rN instead. On a pull request the
 # same build and checks run without pushing, so the arm64 build is proven before merge.
 # quadlet-ci.yml is vendored and checksummed, so this lives in its own file.
@@ -23,6 +23,7 @@ on:
       - 'candidate-packages/**'
       - 'tests/**'
       - 'rootfs/**'
+      - 'scripts/**'
       - 'patches/**'
       - 'quadlet/pi-web.container'
       - '.github/workflows/publish.yml'
@@ -156,6 +157,9 @@ jobs:
 
       - name: Offline paired plugins and Settings acceptance
         run: bash tests/connect-image.sh "$IMAGE:$ITAG"
+
+      - name: Verify shared Runtime upgrade and retained-volume rollback
+        run: bash tests/shared-runtime-image-cycle.sh "$IMAGE:$ITAG"
 
       - name: Reject oversized image layers
         run: |

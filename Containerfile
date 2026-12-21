@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r13 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r14 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -64,6 +64,14 @@
 # NodeSource suite in the same build, and the runtime stage re-requires the
 # module as a build-time assertion (see "node-pty loads" below), so an ABI
 # mismatch fails the build instead of surfacing as a dead terminal in the UI.
+
+# Official shared Runtime (github.com/WOOWTECH/pi-agent-shared-runtime), the
+# release the PaaS and HA images bundle. Set only here: the build stage
+# downloads it, the runtime stage labels the image with it, and
+# tests/shared-runtime-version.test.mjs keeps pi-agent-share-state.mjs equal.
+ARG PI_SHARED_RUNTIME_VERSION=0.1.6
+ARG PI_SHARED_RUNTIME_SHA256=0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937
+
 FROM docker.io/library/debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS piweb-builder
 
 ENV LANG=C.UTF-8 \
@@ -318,6 +326,25 @@ RUN node /opt/patches/verify-plugin-pair.mjs /opt/versions.json /opt \
        'const {runtimeReady}=await import("/opt/woow/pi-paseo-plugin/src/runtime-layout.mjs"); if(!runtimeReady({runtimeDir:"/opt/woow/paseo-runtime"}))throw new Error("Baked Paseo runtime is not readable by a nonroot UID");' \
     && node /opt/patches/split-paseo-runtime.mjs /opt/woow/pi-paseo-plugin /opt/woow/paseo-runtime /opt/woow/paseo-runtime-layers
 
+# Bundle the same immutable release that the PaaS and HA images use
+# (version and checksum: the global ARGs above the first FROM).
+ARG PI_SHARED_RUNTIME_VERSION
+ARG PI_SHARED_RUNTIME_SHA256
+RUN set -euo pipefail; \
+    bundle=/opt/woow/pi-agent-shared-runtime; \
+    archive=$(mktemp); \
+    curl --fail --silent --show-error --location --proto '=https' \
+      "https://github.com/WOOWTECH/pi-agent-shared-runtime/releases/download/v${PI_SHARED_RUNTIME_VERSION}/woowtech-pi-agent-shared-runtime-${PI_SHARED_RUNTIME_VERSION}.tgz" -o "$archive"; \
+    printf '%s  %s\n' "$PI_SHARED_RUNTIME_SHA256" "$archive" | sha256sum --check; \
+    mkdir -p "$bundle"; \
+    tar -xzf "$archive" --strip-components=1 -C "$bundle"; \
+    node -e 'const p=require(process.argv[1]); if (p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw new Error("unexpected Runtime "+p.name+"@"+p.version)' "$bundle/package.json" "$PI_SHARED_RUNTIME_VERSION"; \
+    npm ci --prefix "$bundle" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund; \
+    # As in the HA add-on: the keep-id UID that runs pi-web owns nothing here and
+    # must read the whole tree, whatever modes the archive or npm left.
+    chmod -R a+rX,go-w "$bundle"; \
+    rm -rf "$archive" /tmp/npm-cache
+
 # =============================================================================
 # Stage 2 — the runtime image. No compiler, no npm registry access.
 # =============================================================================
@@ -330,7 +357,16 @@ ENV LANG=C.UTF-8 \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     PI_TELEMETRY=0 \
     PI_SKIP_VERSION_CHECK=1 \
-    DEBIAN_FRONTEND=noninteractive
+    DEBIAN_FRONTEND=noninteractive \
+    PI_SHARED_RUNTIME_BUNDLE_DIR=/opt/woow/pi-agent-shared-runtime \
+    PI_SHARED_SDK_ROOT=/usr/local/lib/node_modules/@agegr/pi-web
+
+# scripts/upgrade.sh reads this label to take a stopped-volume backup before
+# the first Runtime migration.
+ARG PI_SHARED_RUNTIME_VERSION
+LABEL io.woowtech.pi-agent.shared-runtime="${PI_SHARED_RUNTIME_VERSION}"
+
+COPY --from=piweb-builder /opt/woow/pi-agent-shared-runtime/ /opt/woow/pi-agent-shared-runtime/
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -436,6 +472,14 @@ RUN CHECK_TMP="$(mktemp -d)" && CHECK_HOME="$(mktemp -d)" \
         const dir=await launcherRuntimeDir({home:process.env.HOME,pluginRoot:async()=>"/opt/woow/pi-paseo-plugin",tmp}); if(!dir.startsWith(tmp+"/"))throw new Error("Agent Connect would get the root-owned image runtime: "+dir); \
         state.privateDirectory(dir); layout.markRuntimeReady({runtimeDir:dir}); if(!layout.runtimeReady({runtimeDir:dir}))throw new Error("Agent Connect does not accept the private runtime");' "${CHECK_TMP}" \
     && rm -rf "${CHECK_TMP}" "${CHECK_HOME}"
+
+# The shared Runtime bundle is readable and not writable by group and others
+# (symlinks aside), and a UID that owns nothing loads its code and dependencies.
+RUN bundle=/opt/woow/pi-agent-shared-runtime \
+    && bad="$(find "$bundle" ! -type l \( -perm /go=w -o ! -perm -a=r -o \( -type d ! -perm -a=x \) \) -print -quit)" \
+    && if [ -n "$bad" ]; then echo "shared Runtime bundle mode not reset: $(stat -c '%A %n' "$bad")" >&2; exit 1; fi \
+    && setpriv --reuid=1001 --regid=1001 --clear-groups -- env HOME=/nonexistent node --input-type=module -e \
+       'const b=process.argv[1]; const {createRequire}=await import("node:module"); const r=createRequire(b+"/package.json"); r("smol-toml"); r("@modelcontextprotocol/sdk/client/index.js"); await import(b+"/src/common.mjs"); await import(b+"/src/distribution.mjs"); console.log("[build] shared Runtime bundle readable by a nonroot UID");' "$bundle"
 
 # /usr/local/bin/claude and /usr/local/bin/codex are wrappers from rootfs that
 # refresh the shared Pi Web MCP/skills state and then exec these pinned
