@@ -400,8 +400,10 @@ test('legacy rollback check accepts what r13 regenerates after an MCP edit or re
   const mcp = JSON.parse(get('mcp.json'));
   mcp.mcpServers.remote = { type: 'streamable-http', url: 'https://mcp.example.invalid/mcp',
     headers: { Authorization: 'Bearer synthetic-1' }, oauth: { scope: 'read' } };
+  // Every stdio field pi-mcp-adapter accepts can sit in mcp.json; r13 copies a stdio server into ~/.claude.json unchanged.
   mcp.mcpServers.described = { type: 'stdio', command: process.execPath, args: [echoServer], env: { MODE: 'a' },
-    description: 'synthetic', enabled: true, timeout: 30 };
+    description: 'synthetic', enabled: true, timeout: 30, exposure: 'direct', toolExposure: { echo: 'hidden' },
+    oauth: { scope: 'read' }, auth: 'oauth' };
   put('mcp.json', JSON.stringify(mcp));
   legacy(ctx);
   legacyCheckPasses(ctx);
@@ -422,6 +424,18 @@ test('legacy rollback check accepts what r13 regenerates after an MCP edit or re
   assert.deepEqual(claude.mcpServers.legacy_echo.args, [echoServer, '--edited-in-pi-web']);
   assert.equal(claude.mcpServers.remote, undefined);
   assert.equal(claude.mcpServers.described.enabled, false);
+  assert.deepEqual(claude.mcpServers.described.toolExposure, { echo: 'hidden' });
+  legacyCheckPasses(ctx);
+  // A server with exposure, toolExposure, oauth and auth edited, then removed, in Pi Web: still r13's own copy.
+  mcp.mcpServers.described.exposure = 'proxy';
+  mcp.mcpServers.described.args = [echoServer, '--edited-again'];
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  delete mcp.mcpServers.described;
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  legacy(ctx);
+  assert.equal(JSON.parse(get('home/.claude.json')).mcpServers.described, undefined);
   assert.equal(claude.mcpServers.private_before.command, 'private');
   assert.equal(claude.oauthAccount.id, 'synthetic-user');
   legacyCheckPasses(ctx);
@@ -465,6 +479,53 @@ test('legacy rollback check still refuses provider data r13 did not write and na
   // 4. A private Codex table with that name outside the managed block.
   put('home/.codex/config.toml', `${synced.codex}\n[mcp_servers.mine]\ncommand = "synthetic-secret"\n`);
   refused(/home\/\.codex\/config\.toml: mine: r13 would remove this Codex table outside its managed block/);
+  put('home/.codex/config.toml', synced.codex);
+  delete mcp.mcpServers.mine;
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  // 5. Widening the stdio field list for Pi's own keys (exposure, toolExposure, oauth, auth) did not open it to fields
+  // an mcp.json stdio server cannot hold: hand-added headers on the stdio entry are still refused.
+  const widened = JSON.parse(synced.claude);
+  widened.mcpServers.legacy_echo.headers = { Authorization: 'synthetic-secret' };
+  put('home/.claude.json', JSON.stringify(widened));
+  refused(/home\/\.claude\.json: legacy_echo: r13 would replace/);
+}));
+
+// Known limitation (pi-agent-check-legacy-rollback.mjs header, README step 3 in both languages): r13 keeps no record of
+// what it wrote besides its Codex block, so an edit it cannot tell apart from its own copy is accepted and r13 overwrites
+// it. This test pins that behaviour: a change that makes the check refuse these cases has to update the documents too.
+test('known limitation: an identical edit in the Claude entry and the Codex block, or in a field r13 does not render, is taken for r13\'s own', () => fixture(ctx => {
+  const { put, get } = ctx;
+  r13Volume(ctx);
+  legacy(ctx);
+  const synced = { claude: get('home/.claude.json'), codex: get('home/.codex/config.toml') };
+  const mcp = JSON.parse(get('mcp.json'));
+  mcp.mcpServers.legacy_echo.args = [echoServer, '--edited-in-pi-web'];
+  put('mcp.json', JSON.stringify(mcp));
+  legacyCheckPasses(ctx);
+  // 1. The same env added by hand to the Claude entry and, in r13's exact format, to the managed Codex block.
+  const claude = JSON.parse(synced.claude);
+  claude.mcpServers.legacy_echo.env = { TOKEN: 'synthetic-double-edit' };
+  put('home/.claude.json', JSON.stringify(claude));
+  put('home/.codex/config.toml', synced.codex.replace(`args = [${JSON.stringify(echoServer)}]`,
+    `args = [${JSON.stringify(echoServer)}]\nenv = { "TOKEN" = "synthetic-double-edit" }`));
+  assert.match(get('home/.codex/config.toml'), /env = \{ "TOKEN" = "synthetic-double-edit" \}/, 'the Codex block was edited');
+  legacyCheckPasses(ctx);
+  legacy(ctx);
+  assert.equal(JSON.parse(get('home/.claude.json')).mcpServers.legacy_echo.env, undefined, 'r13 overwrote the double edit');
+  // 2. A field r13 does not render into the Codex block, added by hand to the Claude entry only.
+  put('home/.claude.json', synced.claude); put('home/.codex/config.toml', synced.codex);
+  const exposed = JSON.parse(synced.claude);
+  exposed.mcpServers.legacy_echo.exposure = 'synthetic-hand-edit';
+  put('home/.claude.json', JSON.stringify(exposed));
+  legacyCheckPasses(ctx);
+  // The limitation is written where an operator reads it.
+  const header = readFileSync(rollbackCheck, 'utf8').split('\nimport ')[0];
+  assert.match(header, /Known limitation: r13 keeps no record/);
+  assert.match(header, /identically in the Claude entry and inside\n\/\/ the managed Codex block/);
+  const readme = name => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8');
+  assert.match(readme('README.md'), /Known limitation: the previous image keeps no record of what it wrote/);
+  assert.match(readme('README_zh-TW.md'), /已知限制：舊映像除了它管理的 Codex 區塊以外，沒有記錄自己寫過什麼/);
 }));
 
 test('rollback keeps a private skill whose name is also shared and reports it', () => fixture(ctx => {

@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.12.0-r15
+
+- Settings → Agent Connect: while a start is in progress the page asks for the
+  status every second (it asked 3 s after each answer), still for at most 120 s,
+  and stops as soon as the start is confirmed. On the timelines measured on pi1
+  (Paseo up 10.5 s after the click, 1.2 s per status answer) the page shows
+  「服務已啟動」 about 1.4 s sooner on average.
+  設定 → Agent Connect：啟動中改為每秒查一次狀態（原本每次回應後再等 3 秒），最長仍是 120 秒，確認啟動後立刻停止查詢。
+- When a start fails, the page says why in plain Traditional Chinese, from the
+  plugin's own error code (for example DAEMON_IDENTITY_UNSAFE: the daemon's
+  identity file is group-writable, as left by an older release), instead of only
+  「請查看外掛紀錄」. The bridge passes only the code and its time
+  (`errorCode`, `errorAt`): the plugin's listed codes and code families; a Node
+  or system code becomes RUNTIME_FAILED. An unlisted code is shown as it is.
+  An error left from an earlier start no longer ends a new one.
+  啟動失敗時，頁面依外掛的錯誤代碼用白話說明原因（例如身分檔權限太寬），不再只寫「請查看外掛紀錄」。
+- When the plugin does not schedule the start (Agent Connect 0.1.28 with an off
+  left from the 0.11.2 era, as found on pi1), the page says so with the start's
+  answer instead of waiting 120 s. The plugin itself is unchanged (0.1.28).
+  外掛沒有排程啟動時（例如舊版留下的停止紀錄），頁面立即說明，不再等 120 秒。
+- The legacy rollback check (`pi-agent-check-legacy-rollback.mjs`) accepts r13's
+  copy of a stdio server that carries `exposure`, `toolExposure`, `oauth` or
+  `auth` (keys pi-mcp-adapter accepts), so a failed first upgrade after such a
+  server was edited or removed in Pi Web restarts r13 as the README describes.
+- Known limitation, now documented in the check, README step 3 (both languages)
+  and docs/shared-agent-state.md, and pinned by a test: a hand edit made
+  identically in the Claude entry and r13's managed Codex block, or one that only
+  changes a field r13 does not copy into that block, is taken for r13's own.
+- The shared Runtime bundle's mode reset is a real self-test:
+  `patches/reset-tree-modes.sh` plants a 0600 file, a 0700 directory and a 0666
+  file before `chmod -R a+rX,go-w` and fails the build if any entry is still
+  unreadable or group/other writable, so removing or weakening the chmod fails
+  even on an archive whose modes are already right
+  (`tests/bundle-modes.test.mjs` runs it and four mutants).
+- CI: `upgrade-host` runs from the published 0.12.0-r14 (plain switch, going back
+  with r14's install.sh, failure recovery) and, as before, from 0.12.0-r13 (the
+  first Runtime migration, straight to this version); the image cycle test adds
+  an r14 volume upgraded to the candidate and back (matching full/slim variant).
+- Upgrade from r14 with `./scripts/upgrade.sh` from a new checkout: a plain image
+  switch, no migration. From r13 or earlier the first-Runtime migration of r14
+  applies unchanged.
+
 ## 0.12.0-r14
 
 - Bundle the official shared Runtime 0.1.6 used by the PaaS and HA images

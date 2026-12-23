@@ -19,6 +19,15 @@
 // when it renders to the same Codex table and has no field that mcp.json
 // cannot hold. Anything else is provider data r13 would overwrite or remove;
 // the check fails and names it (never its value).
+//
+// Known limitation: r13 keeps no record of what it wrote besides the Codex
+// block itself. A hand edit made identically in the Claude entry and inside
+// the managed Codex block (in r13's exact format), or one that only touches a
+// field r13 does not render into the block (type, description, enabled,
+// timeout, protocol, exposure, toolExposure, oauth, auth), therefore cannot be
+// told apart from r13's own copy: it is taken for r13's own and r13 overwrites
+// it at its start. The pre-migration export keeps it. README step 3 and
+// tests/shared-runtime.mjs ('known limitation') pin this behaviour.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -123,7 +132,11 @@ function check() {
   }
   const writtenAtLastSync = (name, entry) => {
     if (!last || !Object.hasOwn(last, name) || !isObject(entry)) return false;
-    const fields = entry.url !== undefined ? ['type', 'url', 'headers'] : ['type', 'command', 'args', 'cwd', 'env', 'description', 'enabled', 'timeout', 'protocol'];
+    // A stdio entry is r13's copy of the mcp.json server, which can carry every key pi-mcp-adapter accepts for it
+    // (type, command, args, env, cwd, oauth, exposure, toolExposure, enabled, timeout, auth, description). protocol is
+    // not a Pi key and stays for compatibility.
+    const fields = entry.url !== undefined ? ['type', 'url', 'headers'] : ['type', 'command', 'args', 'cwd', 'env', 'description', 'enabled', 'timeout', 'protocol',
+      'exposure', 'toolExposure', 'oauth', 'auth'];
     if (entry.url !== undefined && entry.type !== 'http') return false;
     if (!Object.keys(entry).every(key => fields.includes(key))) return false;
     const table = codexTable(name, entry);

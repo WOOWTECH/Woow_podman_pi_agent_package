@@ -1,4 +1,4 @@
-# Agent Connect / Omnigent in Podman 0.12.0-r14
+# Agent Connect / Omnigent in Podman 0.12.0-r15
 
 The image contains the released Agent Connect 0.1.28 and Omnigent plugin 0.3.43
 pair. `cli-runtime/versions.json` records archive SHA-256, upstream commits,
@@ -13,6 +13,16 @@ being registered again; existing package entries, extension disables, state,
 credentials and pairing data are retained. Legacy disabled Paseo remains off
 through the released plugin's lifecycle restore. `PI_PASEO_AUTO_SETUP=false`
 and `PI_OMNIGENT_AUTO_SETUP=false` suppress initial registration.
+
+After 啟動服務 the Agent Connect page asks for the status every second (one
+request per second, or 200 ms after a slower answer) until the start is
+confirmed, fails, or 120 s pass; it never retries a start or stop by itself. A
+failure is explained from the plugin's error code, which the bridge passes as
+`errorCode`/`errorAt` (plugin codes only; Node and system codes become
+RUNTIME_FAILED). If the plugin answers the start without scheduling it (phase
+still `disabled`), the page says so at once. `tests/paseo-settings-page.test.mjs`
+covers this on a fake clock; `tests/paseo-settings-browser.mjs` replays the pi1
+timelines in Chromium (needs a preinstalled Playwright, not run in CI).
 
 The official Paseo CLI/server is 0.18.1, runtime 0.18.1-r1-5c179b2ea977. The
 plugin's `runtimeReady` verifies the baked runtime, PID-lock and Tasks patches.

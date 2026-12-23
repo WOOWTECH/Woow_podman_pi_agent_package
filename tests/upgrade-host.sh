@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
-# tests/upgrade-host.sh <r13-checkout>: the real upgrade path on a disposable host (CI:
+# tests/upgrade-host.sh <old-checkout> [r14|r13]: the real upgrade path on a disposable host (CI:
 # .github/workflows/upgrade-host.yml, ubuntu-24.04-arm, rootless Podman 4.9 + systemd --user
 # with linger). Never run it on a host that serves anything: it installs, upgrades, rolls
-# back and finally uninstalls pi-web and its volume for the current account.
+# back and finally uninstalls pi-web and its volume for the current account. The target is
+# the image this checkout's quadlet/pi-web.container pins.
 #
+# r14 (default; the previous release, same shared Runtime 0.1.6):
+#   1. install 0.12.0-r14 with its own scripts/install.sh (the published arm64 image, pulled
+#      by digest and tagged as the local build), write synthetic provider/user data
+#   2. scripts/upgrade.sh to this checkout: a plain image switch (no stopped-volume backup,
+#      no Runtime migration), every write kept, legacy MCP through the bridge, wrappers
+#   3. writes on the candidate, then r14's own scripts/install.sh: r14 serves the volume
+#      with every write, the Runtime entries intact
+#   4. scripts/upgrade.sh with PI_INSTALL_TEST_AFTER_START failing after the candidate
+#      served: the previous units come back and r14 restarts on the same volume
+#
+# r13 (the legacy first-Runtime migration, an r13 volume upgraded straight to this version):
 #   1. install 0.12.0-r13 with its own scripts/install.sh (the published arm64 image,
 #      pulled by digest and tagged as the local build, so the r13 checkout builds nothing)
 #   2. write synthetic provider/user data, let r13 register it
@@ -20,9 +32,18 @@
 #      names the entry, both exports and the manual start command, which works
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-old=$(cd "${1:?usage: tests/upgrade-host.sh <0.12.0-r13 checkout>}" && pwd -P)
-r13_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396
-r13_tag=localhost/woow-podman-pi-agent-host:0.12.0-r13
+old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [r14|r13]}" && pwd -P)
+from=${2:-r14}
+case $from in
+  r14) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:292dc4fcf358e1e6ccb1e468e4367bf0db0d39738ea3f7cfac1f443f0813529c ;;
+  r13) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396 ;;
+  *) echo "usage: tests/upgrade-host.sh <old checkout> [r14|r13]" >&2; exit 2 ;;
+esac
+old_tag=localhost/woow-podman-pi-agent-host:0.12.0-$from
+grep -qxF "Image=$old_tag@@PI_IMAGE_VARIANT@@" "$old/quadlet/pi-web.container" || { echo "FAIL: $old is not the 0.12.0-$from checkout" >&2; exit 1; }
+# The candidate: the full image this checkout pins.
+target_tag=$(sed -n 's/^Image=\(.*\)@@PI_IMAGE_VARIANT@@$/\1/p' "$REPO/quadlet/pi-web.container")
+[[ $target_tag == localhost/woow-podman-pi-agent-host:* && $target_tag != "$old_tag" ]] || { echo "FAIL: cannot read the candidate tag" >&2; exit 1; }
 STATE=$HOME/.local/state/woow-quadlet/pi-agent
 logs=${UPGRADE_HOST_LOGS:-${RUNNER_TEMP:-/tmp}/upgrade-host-logs}
 work=$(mktemp -d)
@@ -50,13 +71,157 @@ verify_sums() {
   printf '%s\n' "$tar"
 }
 
-step "install 0.12.0-r13 from its own checkout"
-podman pull -q "$r13_ref" >/dev/null
-podman tag "$r13_ref" "$r13_tag"
-r13_id=$(podman image inspect --format '{{.Id}}' "$r13_tag")
-(cd "$old" && bash scripts/install.sh) >"$logs/1-install-r13.log" 2>&1 || { tail -n 80 "$logs/1-install-r13.log"; fail "r13 install"; }
-[[ $(running_id) == "$r13_id" ]] || fail "r13 does not run the published r13 image"
-healthy r13-installed
+step "install 0.12.0-$from from its own checkout"
+podman pull -q "$old_ref" >/dev/null
+podman tag "$old_ref" "$old_tag"
+old_id=$(podman image inspect --format '{{.Id}}' "$old_tag")
+(cd "$old" && bash scripts/install.sh) >"$logs/1-install-$from.log" 2>&1 || { tail -n 80 "$logs/1-install-$from.log"; fail "$from install"; }
+[[ $(running_id) == "$old_id" ]] || fail "$from does not run the published $from image"
+healthy "$from-installed"
+
+# legacy_mcp_answers: the legacy MCP server, only in mcp.json, answers through the bridge entry.
+legacy_mcp_answers() {
+  podman exec -i pi-web node --input-type=module -e '
+  import { createRequire } from "node:module"; import fs from "node:fs";
+  const require=createRequire("'"$bundle"'/package.json");
+  const { Client }=require("@modelcontextprotocol/sdk/client/index.js");
+  const { StdioClientTransport }=require("@modelcontextprotocol/sdk/client/stdio.js");
+  const entry=JSON.parse(fs.readFileSync("/data/pi-agent/home/.claude.json","utf8")).mcpServers.pi_shared_runtime;
+  const client=new Client({name:"upgrade-host",version:"1"});
+  await client.connect(new StdioClientTransport({command:entry.command,args:entry.args,env:{...process.env,...entry.env},cwd:"/data/pi-agent/workspace",stderr:"pipe"}));
+  const {tools}=await client.listTools();
+  if(!tools.some(t=>t.name==="pi_global_mcp")) throw new Error("no pi_global_mcp: "+tools.map(t=>t.name));
+  const c=await client.callTool({name:"pi_global_mcp",arguments:{connect:"legacy_echo"}});
+  if(c.isError) throw new Error(JSON.stringify(c.content));
+  const r=await client.callTool({name:"pi_global_mcp",arguments:{tool:"legacy_echo_echo",args:{marker:"HOST"}}});
+  if(r.isError||!r.content.some(x=>x.text?.includes("LEGACY_ECHO:HOST"))) throw new Error(JSON.stringify(r.content));
+  console.log("legacy MCP answered through pi_shared_runtime");
+  await client.close();'
+}
+wrappers_work() {
+  local cli out
+  for cli in claude codex; do
+    out=$(podman exec pi-web "/usr/local/bin/$cli" --version 2>"$logs/$cli-version-$1.err") || fail "$cli wrapper ($1)"
+    echo "$cli --version ($1): $out"
+    ! grep -q 'sync failed' "$logs/$cli-version-$1.err" || fail "$cli wrapper sync failed ($1)"
+  done
+}
+# The provider and user data every r14 step must keep, and the Runtime entries of a migrated volume.
+runtime_volume_ok() {
+  in_pi '
+  const assert=require("node:assert/strict"),fs=require("node:fs"),base="/data/pi-agent/";
+  const read=file=>fs.readFileSync(base+file,"utf8");
+  const claude=JSON.parse(read("home/.claude.json"));
+  assert.equal(claude.oauthAccount.id,"synthetic-host");
+  assert.equal(claude.mcpServers.private_before.command,"private");
+  assert.equal(claude.mcpServers.legacy_echo,undefined,"no native copy of an mcp.json server");
+  assert.equal(claude.mcpServers.pi_shared_runtime.args[0],"'"$bundle"'/bin/bridge.mjs");
+  assert.ok(fs.existsSync(claude.mcpServers.pi_shared_runtime.args[0]),"the bridge entry points at this image");
+  const codex=read("home/.codex/config.toml");
+  assert.match(codex,/^model = "personal"/); assert.match(codex,/mcp_servers\.pi_shared_runtime/);
+  assert.equal(read("home/.codex/auth.json"),"{\"synthetic\":\"host\"}");
+  assert.equal(read("workspace/private.txt"),"kept on the host");
+  assert.deepEqual(JSON.parse(read("shared-runtime/last-sync.json")).conflicts,[]);
+  for(const name of fs.readdirSync(base+"skills")) assert.ok(!fs.lstatSync(base+"skills/"+name).isSymbolicLink(),"Runtime link in skills: "+name);
+  for(const dir of ["home/.claude/skills","home/.agents/skills","home/.codex/skills"])
+    assert.equal(fs.realpathSync(base+dir+"/probe/SKILL.md"),base+"skills/probe/SKILL.md");'
+}
+
+if [[ $from == r14 ]]; then
+  step "synthetic data on r14"
+  podman exec -i pi-web sh -c 'umask 077; cat >/data/pi-agent/legacy-echo.mjs' <"$REPO/tests/legacy/echo-mcp-server.mjs"
+  in_pi '
+    const fs=require("node:fs"), base="/data/pi-agent/";
+    const put=(file,text)=>{fs.mkdirSync(require("node:path").dirname(base+file),{recursive:true});fs.writeFileSync(base+file,text,{mode:0o600});};
+    const claude=JSON.parse(fs.existsSync(base+"home/.claude.json")?fs.readFileSync(base+"home/.claude.json","utf8"):"{}");
+    claude.oauthAccount={id:"synthetic-host"}; claude.mcpServers={...claude.mcpServers,private_before:{command:"private"}};
+    put("home/.claude.json",JSON.stringify(claude,null,2));
+    const codex=fs.existsSync(base+"home/.codex/config.toml")?fs.readFileSync(base+"home/.codex/config.toml","utf8"):"";
+    put("home/.codex/config.toml","model = \"personal\"\n\n"+codex);
+    put("home/.codex/auth.json","{\"synthetic\":\"host\"}");
+    put("mcp.json",JSON.stringify({mcpServers:{legacy_echo:{command:"/usr/bin/node",args:["/data/pi-agent/legacy-echo.mjs"]}}}));
+    put("skills/probe/SKILL.md","---\nname: probe\ndescription: synthetic\n---\n");
+    put("workspace/private.txt","kept on the host");'
+  podman exec pi-web node /usr/local/bin/pi-agent-share-state.mjs
+  runtime_volume_ok
+  legacy_mcp_answers
+
+  step "(a) scripts/upgrade.sh from r14 to this checkout: a plain image switch"
+  prev_id=$(running_id)
+  bash "$REPO/scripts/upgrade.sh" >"$logs/2-upgrade-success.log" 2>&1 || { tail -n 120 "$logs/2-upgrade-success.log"; fail "upgrade (success path)"; }
+  ! grep -q 'first shared Runtime migration' "$logs/2-upgrade-success.log" || fail "r14 -> candidate took the first-migration path"
+  rb=$(newest 'upgrade-*')
+  [[ ! -e $rb/before-runtime && ! -e $rb/after-runtime ]] || fail "a plain image switch exported the volume into $rb"
+  target_id=$(podman image inspect --format '{{.Id}}' "$target_tag")
+  [[ $(running_id) == "$target_id" && $target_id != "$prev_id" ]] || fail "pi-web does not run the candidate image"
+  healthy upgraded
+  runtime_volume_ok
+  legacy_mcp_answers
+  wrappers_work upgraded
+
+  step "writes on the candidate, then r14's own install.sh"
+  in_pi '
+    const fs=require("node:fs"),base="/data/pi-agent/";
+    const claude=JSON.parse(fs.readFileSync(base+"home/.claude.json","utf8"));
+    claude.mcpServers.private_after={command:"private"};
+    fs.writeFileSync(base+"home/.claude.json",JSON.stringify(claude,null,2));
+    fs.appendFileSync(base+"home/.codex/config.toml","\n[mcp_servers.private_after]\ncommand = \"private\"\n");
+    const mcp=JSON.parse(fs.readFileSync(base+"mcp.json","utf8"));
+    mcp.mcpServers.legacy_echo.args=["/data/pi-agent/legacy-echo.mjs","--edited-on-the-candidate"];
+    fs.writeFileSync(base+"mcp.json",JSON.stringify(mcp));
+    for(const [dir,name] of [["skills","after-skill"],["home/.claude/skills","private-after"]]){
+      fs.mkdirSync(base+dir+"/"+name,{recursive:true});
+      fs.writeFileSync(base+dir+"/"+name+"/SKILL.md","---\nname: "+name+"\ndescription: synthetic\n---\n");
+    }
+    fs.writeFileSync(base+"workspace/after.txt","written on the candidate");'
+  podman exec pi-web node /usr/local/bin/pi-agent-share-state.mjs
+  (cd "$old" && bash scripts/install.sh) >"$logs/3-install-r14-again.log" 2>&1 || { tail -n 80 "$logs/3-install-r14-again.log"; fail "r14 install after the upgrade"; }
+  [[ $(running_id) == "$prev_id" ]] || fail "r14 does not run the original image after going back"
+  healthy back-on-r14
+  runtime_volume_ok
+  in_pi '
+    const assert=require("node:assert/strict"),fs=require("node:fs"),base="/data/pi-agent/";
+    const read=file=>fs.readFileSync(base+file,"utf8");
+    assert.equal(JSON.parse(read("home/.claude.json")).mcpServers.private_after.command,"private");
+    assert.match(read("home/.codex/config.toml"),/\[mcp_servers\.private_after\]/);
+    assert.deepEqual(JSON.parse(read("mcp.json")).mcpServers.legacy_echo.args,["/data/pi-agent/legacy-echo.mjs","--edited-on-the-candidate"]);
+    for(const name of ["probe","after-skill","private-after"]) assert.ok(fs.existsSync(base+"skills/"+name+"/SKILL.md"),name);
+    assert.equal(read("workspace/after.txt"),"written on the candidate");'
+  legacy_mcp_answers
+  wrappers_work back-on-r14
+
+  step "(b) scripts/upgrade.sh with a candidate that fails after serving: r14 restarts on the same volume"
+  prev_id=$(running_id)
+  cat >"$work/fail-hook.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+podman exec -i pi-web node -e '
+  const fs=require("node:fs"),base="/data/pi-agent/";
+  fs.writeFileSync(base+"workspace/failure-write.txt","written while the failed candidate served");'
+echo "test hook: candidate written to; failing its checks now" >&2
+exit 1
+SH
+  set +e
+  PI_INSTALL_TEST_AFTER_START="bash $work/fail-hook.sh" bash "$REPO/scripts/upgrade.sh" >"$logs/4-upgrade-failure.log" 2>&1
+  rc=$?
+  set -e
+  [[ $rc == 1 ]] || { tail -n 120 "$logs/4-upgrade-failure.log"; fail "failed upgrade exit $rc (want 1: rolled back)"; }
+  grep -q 'rolled back to' "$logs/4-upgrade-failure.log" || { tail -n 80 "$logs/4-upgrade-failure.log"; fail "no rollback message"; }
+  grep -q 'test hook: candidate written to' "$logs/4-upgrade-failure.log" || fail "the failure hook did not run on the candidate"
+  rb=$(newest 'upgrade-*')
+  [[ ! -e $rb/before-runtime && ! -e $rb/after-runtime ]] || fail "a failed plain switch restored or exported the volume"
+  [[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the r14 image ID after recovery"
+  healthy recovered
+  runtime_volume_ok
+  # Same Runtime on both sides: the volume is not restored, so what the failed candidate wrote stays.
+  in_pi 'require("node:assert/strict").equal(require("node:fs").readFileSync("/data/pi-agent/workspace/failure-write.txt","utf8"),"written while the failed candidate served")'
+  legacy_mcp_answers
+
+  step "cleanup"
+  bash "$REPO/scripts/uninstall.sh" --purge --yes >"$logs/6-uninstall.log" 2>&1 || { tail -n 40 "$logs/6-uninstall.log"; fail "uninstall"; }
+  echo "upgrade-host (r14): plain upgrade, going back to r14 with every write, and failure recovery on the same volume passed"
+  exit 0
+fi
 
 step "synthetic data on r13"
 podman exec -i pi-web sh -c 'umask 077; cat >/data/pi-agent/legacy-echo.mjs' <"$REPO/tests/legacy/echo-mcp-server.mjs"
@@ -85,7 +250,7 @@ rb=$(newest 'upgrade-*')
 before=$(verify_sums "$rb/before-runtime")
 echo "stopped-volume backup: $before"
 [[ ! -e $rb/after-runtime ]] || fail "a successful upgrade left an after-runtime export"
-target_id=$(podman image inspect --format '{{.Id}}' localhost/woow-podman-pi-agent-host:0.12.0-r14)
+target_id=$(podman image inspect --format '{{.Id}}' "$target_tag")
 [[ $(running_id) == "$target_id" && $target_id != "$prev_id" ]] || fail "pi-web does not run the candidate image"
 healthy upgraded
 in_pi '
@@ -105,27 +270,8 @@ in_pi '
   for(const dir of ["home/.claude/skills","home/.agents/skills","home/.codex/skills"])
     assert.equal(fs.realpathSync(base+dir+"/probe/SKILL.md"),base+"skills/probe/SKILL.md");'
 # The legacy MCP server, now only in mcp.json, answers through the bridge entry.
-podman exec -i pi-web node --input-type=module -e '
-  import { createRequire } from "node:module"; import fs from "node:fs";
-  const require=createRequire("'"$bundle"'/package.json");
-  const { Client }=require("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport }=require("@modelcontextprotocol/sdk/client/stdio.js");
-  const entry=JSON.parse(fs.readFileSync("/data/pi-agent/home/.claude.json","utf8")).mcpServers.pi_shared_runtime;
-  const client=new Client({name:"upgrade-host",version:"1"});
-  await client.connect(new StdioClientTransport({command:entry.command,args:entry.args,env:{...process.env,...entry.env},cwd:"/data/pi-agent/workspace",stderr:"pipe"}));
-  const {tools}=await client.listTools();
-  if(!tools.some(t=>t.name==="pi_global_mcp")) throw new Error("no pi_global_mcp: "+tools.map(t=>t.name));
-  const c=await client.callTool({name:"pi_global_mcp",arguments:{connect:"legacy_echo"}});
-  if(c.isError) throw new Error(JSON.stringify(c.content));
-  const r=await client.callTool({name:"pi_global_mcp",arguments:{tool:"legacy_echo_echo",args:{marker:"HOST"}}});
-  if(r.isError||!r.content.some(x=>x.text?.includes("LEGACY_ECHO:HOST"))) throw new Error(JSON.stringify(r.content));
-  console.log("legacy MCP answered through pi_shared_runtime");
-  await client.close();'
-for cli in claude codex; do
-  out=$(podman exec pi-web "/usr/local/bin/$cli" --version 2>"$logs/$cli-version.err") || fail "$cli wrapper"
-  echo "$cli --version: $out"
-  ! grep -q 'sync failed' "$logs/$cli-version.err" || fail "$cli wrapper sync failed"
-done
+legacy_mcp_answers
+wrappers_work upgraded
 
 step "writes on the candidate, then the manual rollback to r13"
 in_pi '
@@ -280,4 +426,4 @@ healthy manual-start
 
 step "cleanup"
 bash "$REPO/scripts/uninstall.sh" --purge --yes >"$logs/6-uninstall.log" 2>&1 || { tail -n 40 "$logs/6-uninstall.log"; fail "uninstall"; }
-echo "upgrade-host: success path, manual rollback, failure recovery (also after an MCP edit) and the refused restart passed"
+echo "upgrade-host (r13): success path, manual rollback, failure recovery (also after an MCP edit) and the refused restart passed"

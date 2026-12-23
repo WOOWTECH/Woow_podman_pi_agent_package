@@ -1,9 +1,12 @@
-# Real host upgrade: install the published 0.12.0-r13 with its own scripts/install.sh, then
-# run this checkout's scripts/upgrade.sh (success path), scripts/rollback-runtime.sh back to
-# r13, and scripts/upgrade.sh with a candidate that fails after serving (recovery path, also
-# after an MCP edit in Pi Web, and the refused restart over a hand-edited entry).
+# Real host upgrade from each supported old side (tests/upgrade-host.sh):
+#   r14  the previous release (same shared Runtime): install the published 0.12.0-r14 with its
+#        own scripts/install.sh, this checkout's scripts/upgrade.sh (plain switch), r14's
+#        install.sh again (going back), and a candidate that fails after serving (recovery).
+#   r13  the legacy first-Runtime migration, straight to this version: success path,
+#        scripts/rollback-runtime.sh back to r13, and failed upgrades with volume recovery
+#        (also after an MCP edit in Pi Web, and the refused restart over a hand-edited entry).
 # Rootless Podman 4.9 under systemd --user with linger, as on the WOOWTECH hosts; arm64,
-# because the published r13 image is arm64 (H618 boxes), so r13 is not rebuilt here.
+# because the published images are arm64 (H618 boxes), so the old side is not rebuilt here.
 # quadlet-ci.yml is vendored and checksummed, so this lives in its own file.
 name: upgrade-host
 
@@ -32,9 +35,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  r13-to-candidate:
+  upgrade:
+    name: ${{ matrix.from }}-to-candidate
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [r14, r13]
     steps:
       - uses: actions/checkout@v4
 
@@ -60,13 +68,13 @@ jobs:
           XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user is-system-running || true
           df -h / "$RUNNER_TEMP"
 
-      - name: The 0.12.0-r13 checkout
+      - name: The 0.12.0-${{ matrix.from }} checkout
         run: |
-          git fetch --no-tags --depth=1 origin +refs/tags/0.12.0-r13:refs/tags/0.12.0-r13
-          git worktree add "$RUNNER_TEMP/r13" 0.12.0-r13
+          git fetch --no-tags --depth=1 origin "+refs/tags/0.12.0-${{ matrix.from }}:refs/tags/0.12.0-${{ matrix.from }}"
+          git worktree add "$RUNNER_TEMP/old" "0.12.0-${{ matrix.from }}"
 
-      - name: r13 install, upgrade, manual rollback, failed upgrade with recovery
-        run: bash tests/upgrade-host.sh "$RUNNER_TEMP/r13"
+      - name: ${{ matrix.from }} install, upgrade, going back, failed upgrade with recovery
+        run: bash tests/upgrade-host.sh "$RUNNER_TEMP/old" "${{ matrix.from }}"
 
       - name: Service state on failure
         if: failure()
@@ -81,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: upgrade-host-logs
+          name: upgrade-host-logs-${{ matrix.from }}
           path: ${{ runner.temp }}/upgrade-host-logs
           if-no-files-found: ignore
           retention-days: 14

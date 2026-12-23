@@ -92,12 +92,17 @@ edit to one of its entries, a private Claude entry or Codex table under a name
 from `mcp.json`, a real folder where r13 keeps a link) is listed by file and
 name, never by value, and pi-web stays stopped until you start it with
 `systemctl --user start pi-web.service`.
+Known limitation: a hand edit made identically in the Claude entry and inside
+r13's managed Codex block, or one that only changes a field r13 does not copy
+into that block (`description`, `enabled`, `timeout`, `exposure`, ...), cannot be
+told apart from r13's own entry; it is accepted and r13 overwrites it at its
+start (the `before-runtime` export keeps it).
 
 ## Going back to 0.12.0-r13
 
 r13 does not know the Runtime. Started on a migrated volume it would copy
 `pi_shared_memory` into Claude and Codex and keep entries pointing at the missing
-bundle. Run `scripts/rollback-runtime.sh` from the r14 checkout first; it uses the
+bundle. Run `scripts/rollback-runtime.sh` from the r14 (or later) checkout first; it uses the
 Runtime's own ownership records (hashes and link receipts) to remove exactly what
 the Runtime wrote, restores the whole-directory skill links, and archives the
 records under `shared-runtime/rollback-<time>/`. A private skill in

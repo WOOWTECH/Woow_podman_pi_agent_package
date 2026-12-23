@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r14 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r15 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -341,8 +341,10 @@ RUN set -euo pipefail; \
     node -e 'const p=require(process.argv[1]); if (p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw new Error("unexpected Runtime "+p.name+"@"+p.version)' "$bundle/package.json" "$PI_SHARED_RUNTIME_VERSION"; \
     npm ci --prefix "$bundle" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund; \
     # As in the HA add-on: the keep-id UID that runs pi-web owns nothing here and
-    # must read the whole tree, whatever modes the archive or npm left.
-    chmod -R a+rX,go-w "$bundle"; \
+    # must read the whole tree, whatever modes the archive or npm left. The script
+    # runs chmod -R a+rX,go-w and checks the result over sentinels it planted in the
+    # modes it must repair, so the build fails if the reset is removed or weakened.
+    sh /opt/patches/reset-tree-modes.sh "$bundle"; \
     rm -rf "$archive" /tmp/npm-cache
 
 # =============================================================================

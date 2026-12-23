@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
-# Exercise the published predecessor and the candidate on isolated Podman volumes.
+# Exercise the published predecessors and the candidate on isolated Podman volumes:
+#   r14 (the previous release, same shared Runtime, the variant that matches the candidate): its
+#       volume upgraded to the candidate and back again, every write kept, both images serve it;
+#   r13 (the legacy first-Runtime migration, full image): an r13 volume upgraded straight to the
+#       candidate, the retained-volume fallback, restore.sh, the legacy rollback check and
+#       rollback-runtime back to r13.
 set -euo pipefail
 candidate=${1:?candidate image required}
 previous=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396
+case $candidate in
+  *-slim) r14=ghcr.io/woowtech/woow-podman-pi-agent-host-slim@sha256:6b962a6d2aad2251b0285f3c410d12c384bee07f610612474c034eb6a4bfac2f ;;
+  *) r14=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:292dc4fcf358e1e6ccb1e468e4367bf0db0d39738ea3f7cfac1f443f0813529c ;;
+esac
 work=$(mktemp -d)
 chmod 700 "$work"
 prior="pi-shared-prior-${work##*.}"
 trial="pi-shared-trial-${work##*.}"
 post="pi-shared-post-${work##*.}"
 broken="pi-shared-broken-${work##*.}"
+r14vol="pi-shared-r14-${work##*.}"
 containers=()
 cleanup() {
   for name in "${containers[@]}"; do podman rm -f "$name" >/dev/null 2>&1 || true; done
-  podman volume rm "$prior" "$trial" "$post" "$broken" >/dev/null 2>&1 || true
+  podman volume rm "$prior" "$trial" "$post" "$broken" "$r14vol" >/dev/null 2>&1 || true
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -46,6 +56,79 @@ label=$(podman image inspect --format '{{ index .Labels "io.woowtech.pi-agent.sh
 bundled=$(podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/node "$candidate" \
   -p 'require("/opt/woow/pi-agent-shared-runtime/package.json").version')
 [[ -n $label && $label == "$bundled" ]] || { echo "image label '$label' differs from the bundled Runtime '$bundled'" >&2; exit 1; }
+
+# r14 -> candidate -> r14 on one volume. Both carry a shared Runtime, so upgrade.sh switches
+# images without a stopped-volume backup and going back is r14's own install.sh: each side's
+# sync must keep the other's writes and leave no conflict.
+podman pull "$r14"
+r14_label=$(podman image inspect --format '{{ index .Labels "io.woowtech.pi-agent.shared-runtime" }}' "$r14")
+[[ $r14_label =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "r14 carries no shared Runtime label ('$r14_label')" >&2; exit 1; }
+podman volume create --opt o=uid=0,gid=0 --opt nocopy "$r14vol" >/dev/null
+node_in "$r14" "$r14vol" -e '
+  const fs=require("node:fs");
+  for(const dir of ["home/.claude", "home/.codex", "workspace", "skills/probe"])
+    fs.mkdirSync("/data/pi-agent/"+dir,{recursive:true});
+  for(const [file,value] of Object.entries({
+    "home/.claude.json":"{\"oauthAccount\":{\"id\":\"synthetic\"},\"mcpServers\":{\"private_before\":{\"command\":\"private\"}}}",
+    "home/.codex/auth.json":"{\"synthetic\":true}",
+    "home/.codex/config.toml":"model = \"personal\"\n",
+    "mcp.json":"{\"mcpServers\":{\"shared\":{\"command\":\"synthetic\"}}}",
+    "workspace/private":"original-workspace",
+    "skills/probe/SKILL.md":"---\nname: probe\ndescription: synthetic\n---\n",
+  })) fs.writeFileSync("/data/pi-agent/"+file,value,{mode:0o600});'
+node_in "$r14" "$r14vol" /usr/local/bin/pi-agent-share-state.mjs
+# volume_ok <image> <volume> <stage>: provider and user data, the Runtime entries, no conflict.
+volume_ok() {
+  node_in "$1" "$2" -e '
+  const assert=require("node:assert/strict"),fs=require("node:fs"),stage=process.argv[1];
+  const base="/data/pi-agent/", read=file=>fs.readFileSync(base+file,"utf8");
+  const claude=JSON.parse(read("home/.claude.json"));
+  assert.equal(claude.oauthAccount.id,"synthetic",stage);
+  assert.equal(claude.mcpServers.private_before.command,"private",stage);
+  assert.equal(claude.mcpServers.shared,undefined,stage+": no native copy of an mcp.json server");
+  assert.equal(claude.mcpServers.pi_shared_runtime.args[0],"/opt/woow/pi-agent-shared-runtime/bin/bridge.mjs",stage);
+  const codex=read("home/.codex/config.toml");
+  assert.match(codex,/^model = "personal"/,stage); assert.match(codex,/mcp_servers\.pi_shared_runtime/,stage);
+  assert.equal(read("home/.codex/auth.json"),"{\"synthetic\":true}",stage);
+  assert.equal(read("workspace/private"),"original-workspace",stage);
+  assert.deepEqual(JSON.parse(read("shared-runtime/last-sync.json")).conflicts,[],stage);
+  for(const dir of ["home/.claude/skills","home/.agents/skills","home/.codex/skills"])
+    assert.equal(fs.realpathSync(base+dir+"/probe/SKILL.md"),base+"skills/probe/SKILL.md",stage+": "+dir);' "$3"
+}
+volume_ok "$r14" "$r14vol" r14
+node_in "$candidate" "$r14vol" /usr/local/bin/pi-agent-share-state.mjs
+volume_ok "$candidate" "$r14vol" "r14 -> candidate"
+node_in "$candidate" "$r14vol" -e '
+  const fs=require("node:fs"),base="/data/pi-agent/",read=file=>fs.readFileSync(base+file,"utf8");
+  const claude=JSON.parse(read("home/.claude.json"));
+  claude.mcpServers.private_after={command:"private"};
+  fs.writeFileSync(base+"home/.claude.json",JSON.stringify(claude,null,2));
+  fs.appendFileSync(base+"home/.codex/config.toml","\n[mcp_servers.private_after]\ncommand = \"private\"\n");
+  const mcp=JSON.parse(read("mcp.json")); mcp.mcpServers.gui_after={command:"synthetic-after"};
+  fs.writeFileSync(base+"mcp.json",JSON.stringify(mcp));
+  for(const [dir,name] of [["skills","after-skill"],["home/.claude/skills","private-after"]]){
+    fs.mkdirSync(base+dir+"/"+name,{recursive:true});
+    fs.writeFileSync(base+dir+"/"+name+"/SKILL.md","---\nname: "+name+"\ndescription: synthetic\n---\n");
+  }
+  fs.writeFileSync(base+"workspace/after.txt","written on the candidate");'
+node_in "$candidate" "$r14vol" /usr/local/bin/pi-agent-share-state.mjs
+node_in "$r14" "$r14vol" /usr/local/bin/pi-agent-share-state.mjs
+volume_ok "$r14" "$r14vol" "candidate -> r14"
+node_in "$r14" "$r14vol" -e '
+  const assert=require("node:assert/strict"),fs=require("node:fs"),base="/data/pi-agent/",read=file=>fs.readFileSync(base+file,"utf8");
+  const claude=JSON.parse(read("home/.claude.json"));
+  assert.equal(claude.mcpServers.private_after.command,"private");
+  assert.equal(claude.mcpServers.gui_after,undefined);
+  assert.equal(JSON.parse(read("mcp.json")).mcpServers.gui_after.command,"synthetic-after");
+  assert.match(read("home/.codex/config.toml"),/\[mcp_servers\.private_after\]/);
+  for(const name of ["probe","after-skill","private-after"]) assert.ok(fs.existsSync(base+"skills/"+name+"/SKILL.md"),name);
+  assert.equal(read("workspace/after.txt"),"written on the candidate");'
+serve "$r14" "$r14vol" "pi-shared-r14-serve-${work##*.}"
+unserve "pi-shared-r14-serve-${work##*.}"
+serve "$candidate" "$r14vol" "pi-shared-r14-candidate-${work##*.}"
+unserve "pi-shared-r14-candidate-${work##*.}"
+volume_ok "$candidate" "$r14vol" "served by r14, then by the candidate"
+echo "r14 <-> candidate cycle passed"
 
 podman pull "$previous"
 podman volume create --opt o=uid=0,gid=0 --opt nocopy "$prior" >/dev/null
