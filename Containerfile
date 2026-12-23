@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r14 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r15 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -197,7 +197,7 @@ RUN npm ci --omit=dev --prefix=/opt/pi-clis/codex \
 # 3.11, so uv installs a standalone CPython next to the venv. Every dependency
 # is pinned with hashes in cli-runtime/omnigent/requirements.txt (regenerate
 # with `uv pip compile --universal --python-version 3.12 --generate-hashes`).
-# Plugin 0.3.43 requires CLI 0.16.0 and its maintenance-preservation contract.
+# Plugin 0.3.44 requires CLI 0.16.0 and its maintenance-preservation contract.
 # The paths must stay the same in stage 2: the venv points at this Python.
 COPY --from=ghcr.io/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500 /uv /usr/local/bin/uv
 COPY cli-runtime/omnigent/requirements.txt /opt/omnigent/requirements.txt
@@ -212,7 +212,7 @@ RUN set -euo pipefail; \
     rm -rf "${OMNI_HOME}"; \
     chmod -R a+rX,go-w /opt/omnigent
 
-# Omnigent 0.3.43 requires CLI 0.16 and its source-preservation guard.
+# Omnigent 0.3.44 requires CLI 0.16 and its source-preservation guard.
 RUN /opt/omnigent/venv/bin/python -I -c 'from pathlib import Path; import claude_agent_sdk; (Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude").unlink(missing_ok=True)'
 COPY patches/omnigent-reminder-patch/ /opt/patches/omnigent-reminder-patch/
 COPY patches/tests/omnigent-reminder-patch.test.py /opt/patches/tests/omnigent-reminder-patch.test.py
@@ -318,7 +318,7 @@ RUN PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web node --test /opt/patch
 COPY candidate-packages/ /opt/candidate-packages/
 COPY cli-runtime/versions.json /opt/versions.json
 RUN node /opt/patches/verify-plugin-pair.mjs /opt/versions.json /opt \
-    && PI_PASEO_EXPECTED_VERSION=0.1.28 PI_PASEO_EXPECTED_RUNTIME_REVISION=0.18.1-r1-5c179b2ea977 node /opt/patches/build-paseo.mjs \
+    && PI_PASEO_EXPECTED_VERSION=0.1.29 PI_PASEO_EXPECTED_RUNTIME_REVISION=0.18.1-r1-650ff47586d4 node /opt/patches/build-paseo.mjs \
     # Managed installs start private. This immutable image runtime contains
     # public package code/receipts only; arbitrary keep-id UIDs must read it.
     && chmod -R a+rX,go-w /opt/woow/paseo-runtime \
@@ -341,8 +341,10 @@ RUN set -euo pipefail; \
     node -e 'const p=require(process.argv[1]); if (p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw new Error("unexpected Runtime "+p.name+"@"+p.version)' "$bundle/package.json" "$PI_SHARED_RUNTIME_VERSION"; \
     npm ci --prefix "$bundle" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund; \
     # As in the HA add-on: the keep-id UID that runs pi-web owns nothing here and
-    # must read the whole tree, whatever modes the archive or npm left.
-    chmod -R a+rX,go-w "$bundle"; \
+    # must read the whole tree, whatever modes the archive or npm left. The script
+    # runs chmod -R a+rX,go-w and checks the result over sentinels it planted in the
+    # modes it must repair, so the build fails if the reset is removed or weakened.
+    sh /opt/patches/reset-tree-modes.sh "$bundle"; \
     rm -rf "$archive" /tmp/npm-cache
 
 # =============================================================================

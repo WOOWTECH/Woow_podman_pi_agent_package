@@ -55,7 +55,7 @@ What is **identical** on purpose: the `pi` launcher wrapper, the CJK path patch,
 ---
 
 ## Install
-**Image revision 0.12.0-r14** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence.
+**Image revision 0.12.0-r15** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.29 and the Omnigent plugin 0.3.44 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on).
 
 
 Requires rootless Podman ≥ 4.9 (Quadlet keep-id; tested with 4.9.3 on Ubuntu 24.04),
@@ -99,13 +99,13 @@ causes downtime.
 | `--no-start` | install the units and `daemon-reload`, but start or restart nothing |
 | `--dry-run` | render, validate and report what would change; touch nothing |
 
-The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r14`) and is
+The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r15`) and is
 pinned in `quadlet/pi-web.container`; `Pull=never`, because `install.sh` uses
 the images built on the host itself.
 
 The arm64 host-control image is also published as
 `ghcr.io/woowtech/woow-podman-pi-agent-host` by `.github/workflows/publish.yml`
-when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r14`):
+when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r15`):
 `<tag>` is the full image and `<tag>-slim` the `PI_VIDEO_TOOLS=false` one. Each
 release's notes carry both arm64 manifest digests; pull by digest, not by tag.
 A published tag is never overwritten: change the image, bump `-rN`. The base
@@ -180,7 +180,14 @@ Apart from the first shared Runtime migration below, it does not restore the
 data volume. Check the service and backup before any retry. A failed recovery
 requires manual review.
 
-#### First upgrade to the shared Runtime (0.12.0-r13 or earlier → r14)
+From 0.12.0-r14 (the same shared Runtime 0.1.6) the upgrade is a plain image
+switch: no stopped-volume backup and no migration; the default hot export still
+runs. To go back, run `./scripts/install.sh` from the kept r14 checkout while the
+r14 image is present: r14 serves the same volume with everything written
+meanwhile. CI checks both paths on a real rootless Podman host
+(`upgrade-host`, `r14-to-candidate`).
+
+#### First upgrade to the shared Runtime (0.12.0-r13 or earlier → r14 or later)
 
 The Runtime rewrites the Claude Code and Codex MCP registrations and the skill
 links in the volume (see [docs/shared-agent-state.md](docs/shared-agent-state.md)).
@@ -214,9 +221,18 @@ also takes a **cold backup**, even with `--no-backup`:
    systemctl --user start pi-web.service
    ```
 
+   Known limitation: the previous image keeps no record of what it wrote
+   besides its managed Codex block. A hand edit made identically in the
+   Claude entry and inside that block (in its exact format), or one that only
+   changes a field it does not copy into the block (`type`, `description`,
+   `enabled`, `timeout`, `exposure`, `toolExposure`, `oauth`, `auth`), cannot
+   be told apart from its own entry: the check accepts it and the previous
+   image overwrites it at its start. The `before-runtime` export still holds
+   it.
+
 **These exports contain `models.json`, the Claude and Codex credentials and
-everything else in the volume**, as 0600 files in 0700 directories. Once r14 has
-been verified, delete them:
+everything else in the volume**, as 0600 files in 0700 directories. Once the new
+version has been verified, delete them:
 
 ```bash
 ls -d ~/.local/state/woow-quadlet/pi-agent/upgrade-*/before-runtime ~/.local/state/woow-quadlet/pi-agent/upgrade-*/after-runtime
@@ -226,8 +242,8 @@ rm -rf ~/.local/state/woow-quadlet/pi-agent/upgrade-<time>.<id>/{before-runtime,
 #### Going back to r13 after a successful upgrade
 
 Do not simply start the r13 image on a migrated volume: r13 does not know the
-Runtime and would keep entries that point into the missing bundle. From the r14
-checkout, while the r14 image is still present:
+Runtime and would keep entries that point into the missing bundle. From the
+checkout you upgraded to (r14 or later), while its image is still present:
 
 ```bash
 ./scripts/rollback-runtime.sh            # asks for confirmation; --yes without a terminal
@@ -248,7 +264,7 @@ skill whose name the shared tree already has is moved to
 in the report; nothing is overwritten. An entry
 you edited is kept and listed as `remaining` in the report (exit 3). The shared
 memory store stays in `shared-runtime/`. pi-web is left stopped; starting r14
-again instead simply migrates afresh.
+or later again instead simply migrates afresh.
 
 ### Backup and restore
 
@@ -286,7 +302,7 @@ cd Woow_podman_pi_agent_package && git pull
 
 The old files are copied to `~/.local/state/woow-quadlet/pi-agent/` (`replaced/`,
 `adopted/`) before they are overwritten. Mounts, environment, network, volume
-and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r14`)
+and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r15`)
 and the auto-update label goes. To roll back, copy the old files back and run
 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`;
 the old `:latest` image is still there.

@@ -16,7 +16,7 @@ podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node /opt/image-tests/connect-image-smoke.mjs
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -e PI_WEB_ROOT=/usr/local/lib/node_modules/@agegr/pi-web \
-  -e OMNIGENT_PLUGIN_TGZ=/opt/image-packages/woowtech-pi-omnigent-plugin-0.3.43.tgz \
+  -e OMNIGENT_PLUGIN_TGZ=/opt/image-packages/woowtech-pi-omnigent-plugin-0.3.44.tgz \
   -v "$PWD/candidate-packages:/opt/image-packages:ro" \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node --test /opt/image-tests/connect-login-contract.test.mjs
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
