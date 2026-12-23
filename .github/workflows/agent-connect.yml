@@ -50,6 +50,16 @@ jobs:
 
       - name: Actual image acceptance without network
         run: bash tests/connect-image.sh localhost/connect-host:test
+      - name: Settings page start timing in Chromium (real image, no network)
+        run: EVIDENCE_DIR="$RUNNER_TEMP/paseo-start-browser" bash tests/paseo-start-browser-image.sh localhost/connect-host:test 5
+      - name: Keep the start timing evidence (synthetic data only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paseo-start-browser-amd64-video${{ matrix.video }}
+          path: ${{ runner.temp }}/paseo-start-browser
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Reject layers above 256 MiB
         run: |
           podman save --format oci-archive -o "$RUNNER_TEMP/connect.oci" localhost/connect-host:test

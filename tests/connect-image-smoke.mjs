@@ -58,9 +58,9 @@ async function settings(name) {
 try {
   await start();
   const { state: ac, headers } = await settings('paseo');
-  assert.equal(ac.installed, true); assert.equal(ac.enabled, true); assert.equal(ac.version, '0.1.28');
+  assert.equal(ac.installed, true); assert.equal(ac.enabled, true); assert.equal(ac.version, '0.1.29');
   const { state: omni } = await settings('omnigent');
-  assert.equal(omni.version, '0.3.43'); assert.equal(omni.loginConfirmed, false);
+  assert.equal(omni.version, '0.3.44'); assert.equal(omni.loginConfirmed, false);
   assert.equal((await fetch(base + '/omnigent')).status, 401, 'Basic Auth also protects new Settings pages');
   // AI 帳號 (saved Claude Code / Codex logins) through the same gateway: Basic Auth, page token and origin all apply,
   // both image CLIs are found, nothing is signed in, and reading the page saves nothing.

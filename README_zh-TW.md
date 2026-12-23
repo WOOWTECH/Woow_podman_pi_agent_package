@@ -47,7 +47,7 @@
 ---
 
 ## 安裝
-**映像修訂版 0.12.0-r15** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。
+**映像修訂版 0.12.0-r15** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。內建 Agent Connect 0.1.29 與 Omnigent 外掛 0.3.44；Agent Connect 的語音聽寫預設關閉，打開方式見 [docs/agent-connect.md](docs/agent-connect.md)。
 
 
 需要 rootless Podman ≥ 4.9（Quadlet keep-id；已在 Ubuntu 24.04 的 4.9.3 測試），以擁有這些容器的帳號執行。不要用 `sudo`。

@@ -2,6 +2,29 @@
 
 ## 0.12.0-r15
 
+- Bundle the released Agent Connect 0.1.29 and Omnigent plugin 0.3.44 (they
+  move together: 0.3.44's combined adapter names 0.1.29). Agent Connect 0.1.29
+  no longer stays 「啟動中」 after a stop when an off from the 0.11.2 era is still
+  recorded, makes identity files an older release left group-accessible 0600
+  again instead of failing with DAEMON_IDENTITY_UNSAFE (both seen on pi1), keeps
+  the reason of a supervisor-side failure, and starts about 1 s sooner. Its
+  runtime revision is now `0.18.1-r1-650ff47586d4` (npm audit fixes in the
+  runtime lock); the image switch replaces the container, so the new release
+  starts directly, without the restart-required step of an in-place upgrade.
+  內建 Agent Connect 0.1.29 與 Omnigent 外掛 0.3.44：先停再啟動不會卡在啟動中、舊版身分檔權限自動改回 0600。
+- **Dictation (語音聽寫) is off by default.** Paseo 0.18.1 would download a
+  630 MB speech model at the first start; Agent Connect now writes
+  `features.dictation.enabled: false` unless the owner set a value. To use it,
+  see docs/agent-connect.md. 語音聽寫預設關閉，想用可自行打開（做法見 docs/agent-connect.md）。
+- Pi Web lock (npm audit): since 2026-12-22 the build's `npm audit
+  --audit-level=high` stopped on four newly published highs (es-toolkit
+  GHSA-mc5p-3gj7-h877; parse5 GHSA-wp8c-jm64-5g84 through hast-util-raw and
+  hast-util-from-html). The source patch's package-lock moves three packages
+  within their existing ranges (es-toolkit 1.54.0, hast-util-raw 9.2.2,
+  hast-util-from-html 2.1.0, the last two on parse5 8.1.1); `package.json` is
+  unchanged. The patch, `build-pins.json` (lock `8b3c096d…`) and the rebuilt
+  settings pins in `patches/patch-omnigent-settings.mjs` are byte-identical to
+  the PaaS root image and HA 0.15.42.
 - Settings → Agent Connect: while a start is in progress the page asks for the
   status every second (it asked 3 s after each answer), still for at most 120 s,
   and stops as soon as the start is confirmed. On the timelines measured on pi1
@@ -18,7 +41,7 @@
   啟動失敗時，頁面依外掛的錯誤代碼用白話說明原因（例如身分檔權限太寬），不再只寫「請查看外掛紀錄」。
 - When the plugin does not schedule the start (Agent Connect 0.1.28 with an off
   left from the 0.11.2 era, as found on pi1), the page says so with the start's
-  answer instead of waiting 120 s. The plugin itself is unchanged (0.1.28).
+  answer instead of waiting 120 s.
   外掛沒有排程啟動時（例如舊版留下的停止紀錄），頁面立即說明，不再等 120 秒。
 - The legacy rollback check (`pi-agent-check-legacy-rollback.mjs`) accepts r13's
   copy of a stdio server that carries `exposure`, `toolExposure`, `oauth` or
@@ -38,6 +61,15 @@
   with r14's install.sh, failure recovery) and, as before, from 0.12.0-r13 (the
   first Runtime migration, straight to this version); the image cycle test adds
   an r14 volume upgraded to the candidate and back (matching full/slim variant).
+  Both now check Agent Connect: `upgrade-host` asks Settings → Agent Connect on
+  each side (r14's plugin, then this one, then r14's again); the cycle test starts
+  the daemon on r14 offline, loosens its identity files as on pi1, serves the
+  volume with the candidate and requires the daemon back by itself on the new
+  runtime revision with the same identity and credentials, dictation off, and a
+  page stop/start (`tests/paseo-upgrade-volume.mjs`). The settings page is
+  also clicked in a real headless Chromium against the built image (no network):
+  the median of five starts must be below pi1's 15.2 s, and a real refused start
+  must be explained with its code (`tests/paseo-start-browser-image.sh`).
 - Upgrade from r14 with `./scripts/upgrade.sh` from a new checkout: a plain image
   switch, no migration. From r13 or earlier the first-Runtime migration of r14
   applies unchanged.

@@ -161,6 +161,19 @@ jobs:
       - name: Verify shared Runtime upgrade and retained-volume rollback
         run: bash tests/shared-runtime-image-cycle.sh "$IMAGE:$ITAG"
 
+      - name: Settings page start timing in Chromium (real image, no network)
+        if: github.event_name == 'pull_request'
+        run: EVIDENCE_DIR="$RUNNER_TEMP/paseo-start-browser" bash tests/paseo-start-browser-image.sh "$IMAGE:$ITAG" 5
+
+      - name: Keep the start timing evidence (synthetic data only)
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paseo-start-browser-arm64-${{ matrix.variant }}
+          path: ${{ runner.temp }}/paseo-start-browser
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Reject oversized image layers
         run: |
           podman save --format oci-archive -o /tmp/pi-agent.oci "$IMAGE:$ITAG"

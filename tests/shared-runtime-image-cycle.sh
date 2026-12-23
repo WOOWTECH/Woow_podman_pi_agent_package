@@ -2,6 +2,8 @@
 # Exercise the published predecessors and the candidate on isolated Podman volumes:
 #   r14 (the previous release, same shared Runtime, the variant that matches the candidate): its
 #       volume upgraded to the candidate and back again, every write kept, both images serve it;
+#       and Agent Connect started on r14, then served by the candidate on the same volume: back by
+#       itself on the candidate's runtime revision, identity and credentials kept, page stop/start;
 #   r13 (the legacy first-Runtime migration, full image): an r13 volume upgraded straight to the
 #       candidate, the retained-volume fallback, restore.sh, the legacy rollback check and
 #       rollback-runtime back to r13.
@@ -19,10 +21,11 @@ trial="pi-shared-trial-${work##*.}"
 post="pi-shared-post-${work##*.}"
 broken="pi-shared-broken-${work##*.}"
 r14vol="pi-shared-r14-${work##*.}"
+acvol="pi-shared-ac-${work##*.}"
 containers=()
 cleanup() {
   for name in "${containers[@]}"; do podman rm -f "$name" >/dev/null 2>&1 || true; done
-  podman volume rm "$prior" "$trial" "$post" "$broken" "$r14vol" >/dev/null 2>&1 || true
+  podman volume rm "$prior" "$trial" "$post" "$broken" "$r14vol" "$acvol" >/dev/null 2>&1 || true
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -50,6 +53,23 @@ serve() {
   return 1
 }
 unserve() { podman rm -f "$1" >/dev/null; }
+# serve_offline <image> <volume> <name>: the same, with no network at all (Agent Connect's relay is never reached)
+# and this checkout's tests mounted; it is asked from inside the container.
+serve_offline() {
+  local image=$1 volume=$2 name=$3
+  containers+=("$name")
+  podman run -d --name "$name" --network none "${runtime[@]}" \
+    -e PI_AGENT_DATA_DIR=/data/pi-agent -e VIDEO_PIPELINE_ENABLED=false \
+    -v "$volume:/data/pi-agent:nocopy" -v "$PWD/tests:/opt/image-tests:ro" "$image" >/dev/null
+  for _ in $(seq 1 90); do
+    if podman exec "$name" node -e 'fetch("http://127.0.0.1:30141/api/home").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' 2>/dev/null; then
+      echo "$name answered on /api/home"; return 0
+    fi
+    sleep 4
+  done
+  podman logs --tail 80 "$name" >&2
+  return 1
+}
 
 # One Runtime version: the image label upgrade.sh reads is the bundled package.
 label=$(podman image inspect --format '{{ index .Labels "io.woowtech.pi-agent.shared-runtime" }}' "$candidate")
@@ -134,6 +154,32 @@ serve "$candidate" "$r14vol" "pi-shared-r14-candidate-${work##*.}"
 unserve "pi-shared-r14-candidate-${work##*.}"
 volume_ok "$candidate" "$r14vol" "served by r14, then by the candidate"
 echo "r14 <-> candidate cycle passed"
+
+# Agent Connect across the switch (tests/paseo-upgrade-volume.mjs). r14 starts it from the page and stops as the
+# unit does (SIGTERM); the identity files are then left group-accessible, as on pi1's setgid volume; the candidate
+# serves the same volume and must bring Agent Connect back by itself on its own runtime revision.
+podman volume create --opt o=uid=0,gid=0 --opt nocopy "$acvol" >/dev/null
+node_in "$r14" "$acvol" -e '
+  const fs=require("node:fs");
+  for(const dir of ["home/.claude", "home/.codex", "workspace"]) fs.mkdirSync("/data/pi-agent/"+dir,{recursive:true});
+  for(const [file,value] of Object.entries({
+    "home/.claude.json":"{\"oauthAccount\":{\"id\":\"synthetic\"}}",
+    "home/.codex/auth.json":"{\"synthetic\":true}",
+  })) fs.writeFileSync("/data/pi-agent/"+file,value,{mode:0o600});'
+r14_revision=$(podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/node "$r14" --input-type=module \
+  -e 'console.log((await import("/opt/woow/pi-paseo-plugin/src/runtime-layout.mjs")).RUNTIME_REVISION)')
+ac_old="pi-shared-ac-r14-${work##*.}"
+serve_offline "$r14" "$acvol" "$ac_old"
+podman exec "$ac_old" node /opt/image-tests/paseo-upgrade-volume.mjs before
+podman stop --time 30 "$ac_old" >/dev/null
+unserve "$ac_old"
+podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/node \
+  -v "$acvol:/data/pi-agent:nocopy" -v "$PWD/tests:/opt/image-tests:ro" "$r14" /opt/image-tests/paseo-upgrade-volume.mjs loosen
+ac_new="pi-shared-ac-candidate-${work##*.}"
+serve_offline "$candidate" "$acvol" "$ac_new"
+podman exec "$ac_new" node /opt/image-tests/paseo-upgrade-volume.mjs after "$r14_revision"
+unserve "$ac_new"
+echo "Agent Connect r14 -> candidate passed"
 
 podman pull "$previous"
 podman volume create --opt o=uid=0,gid=0 --opt nocopy "$prior" >/dev/null

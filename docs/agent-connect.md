@@ -1,7 +1,12 @@
 # Agent Connect / Omnigent in Podman 0.12.0-r15
 
-The image contains the released Agent Connect 0.1.28 and Omnigent plugin 0.3.43
-pair. `cli-runtime/versions.json` records archive SHA-256, upstream commits,
+The image contains the released Agent Connect 0.1.29 and Omnigent plugin 0.3.44
+pair ([v0.1.29](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.29),
+`d6952702`; [v0.3.44](https://github.com/WOOWTECH/pi-omnigent-plugin/releases/tag/v0.3.44),
+`22fd01dd`; the archives are the release assets byte for byte). Omnigent 0.3.44's
+combined adapter names Agent Connect 0.1.29 and also accepts 0.1.28; the
+Agent Connect adapter patch is unchanged (`22d3a604…`), so both move together and
+`tests/plugin-pair.test.mjs` checks the pairing. `cli-runtime/versions.json` records archive SHA-256, upstream commits,
 Agent Connect adapter and combined adapter digests. The build verifies both
 archives before extraction; tests check their cross-version metadata. The
 Pi Web 0.10 combined adapter is verified for provenance, never applied to 0.12.
@@ -23,15 +28,48 @@ RUNTIME_FAILED). If the plugin answers the start without scheduling it (phase
 still `disabled`), the page says so at once. `tests/paseo-settings-page.test.mjs`
 covers this on a fake clock; `tests/paseo-settings-browser.mjs` replays the pi1
 timelines in Chromium (needs a preinstalled Playwright, not run in CI).
+`tests/paseo-start-browser-image.sh IMAGE` (CI: agent-connect amd64 and publish
+arm64 on pull requests) clicks 啟動服務 in a real headless Chromium against the
+built image with no network: five starts, each until 「服務已啟動」, whose median
+must stay below pi1's 15.2 s, then a start refused for a real reason (the
+daemon's owner record readable by others) that the page must explain with its
+code. The browser reaches the container through `podman exec`, which only adds
+to the measured time.
 
-The official Paseo CLI/server is 0.18.1, runtime 0.18.1-r1-5c179b2ea977. The
+Agent Connect 0.1.29 also fixes the two stuck starts found on pi1 on 2026-12-23:
+a start after a stop no longer stays 「啟動中」 when the plugin state still holds
+an off from the 0.11.2 era, and identity files an older release left with group
+permissions (a setgid volume under umask 002) are made 0600 again in place
+instead of failing every start with DAEMON_IDENTITY_UNSAFE.
+
+**Dictation (語音聽寫) is off by default.** Paseo 0.18.1 turns it on and downloads
+a local speech model of about 630 MB at the first start. Agent Connect 0.1.29
+writes `features.dictation.enabled: false` into
+`/data/pi-agent/pi-paseo/daemon/config.json` when the owner has set no value, and
+keeps any value already there. To use dictation, turn it on in the Paseo app's
+host settings, or set `features.dictation.enabled` to `true` in that file (in the
+Pi Web terminal); the plugin keeps it and a running daemon applies it without a
+restart. The model is then downloaded into the volume at
+`/data/pi-agent/pi-paseo/daemon/models/local-speech`.
+語音聽寫預設關閉；要用的話在 Paseo App 的主機設定打開，或把上述 `config.json` 的
+`features.dictation.enabled` 改成 `true`（約 630 MB 語音模型會下載到資料卷）。
+
+The official Paseo CLI/server is 0.18.1, runtime 0.18.1-r1-650ff47586d4 (0.1.28's
+was 0.18.1-r1-5c179b2ea977; 0.1.29 changed only the runtime lock, for npm audit
+fixes). Upgrading the image replaces the container, so a daemon started by the
+previous image has ended with it: the plugin starts the new release by itself
+(or at 啟動服務) and never shows the 「需要重新啟動」 state that an in-place
+plugin upgrade under a running daemon gives. `tests/shared-runtime-image-cycle.sh`
+starts Agent Connect on the published r14 image, serves the same volume with the
+candidate and checks the daemon's revision, its identity files and the provider
+credentials, then stops and starts from the page. The
 plugin's `runtimeReady` verifies the baked runtime, PID-lock and Tasks patches.
 Its native Claude SDK is copied in a separate layer to keep compressed image
 layers within 256 MiB. No client is bundled at `/paseo-web`; connection targets
 open their official sites. No models are downloaded during build or tests.
 `BZIP2_PACKAGE` installs bzip2 without assigning its reserved `BZIP2` variable.
 
-Omnigent plugin 0.3.43's dependency installer requires Omnigent CLI 0.16.0 and
+Omnigent plugin 0.3.44's dependency installer requires Omnigent CLI 0.16.0 and
 its maintenance source guard. Keeping 0.12.0 would trigger dependency upgrades
 on first use. The image therefore uses the already hash-locked HA 0.16 inputs
 and the reviewed reminder, model-list and native-maintenance preservation
