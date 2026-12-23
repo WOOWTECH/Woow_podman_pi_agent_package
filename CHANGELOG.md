@@ -61,8 +61,12 @@
   with r14's install.sh, failure recovery) and, as before, from 0.12.0-r13 (the
   first Runtime migration, straight to this version); the image cycle test adds
   an r14 volume upgraded to the candidate and back (matching full/slim variant).
-  Both now check Agent Connect: `upgrade-host` asks Settings → Agent Connect on
-  each side (r14's plugin, then this one, then r14's again); the cycle test starts
+  Both now check Agent Connect: on `upgrade-host` the daemon r14 started at its
+  install must come back after the real upgrade on this version's runtime
+  revision, with the daemon identity, installation id and provider logins
+  recorded on r14, survive a page stop/start, and run r14's revision again after
+  going back and after the failure recovery (`tests/paseo-host-check.mjs`); the
+  cycle test starts
   the daemon on r14 offline, loosens its identity files as on pi1, serves the
   volume with the candidate and requires the daemon back by itself on the new
   runtime revision with the same identity and credentials, dictation off, and a

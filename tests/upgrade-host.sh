@@ -10,11 +10,10 @@
 #      by digest and tagged as the local build), write synthetic provider/user data
 #   2. scripts/upgrade.sh to this checkout: a plain image switch (no stopped-volume backup,
 #      no Runtime migration), every write kept, legacy MCP through the bridge, wrappers,
-#      Settings -> Agent Connect answers with this checkout's plugin pair
+#      Agent Connect (running since the r14 install) back on this checkout's runtime revision
+#      with the daemon identity and credentials recorded on r14, then a page stop/start
 #   3. writes on the candidate, then r14's own scripts/install.sh: r14 serves the volume
-#      with every write, the Runtime entries intact, its own Agent Connect on the page
-#   (The Agent Connect daemon itself is started across the switch offline, without the
-#   relay this host could reach, in tests/shared-runtime-image-cycle.sh.)
+#      with every write, the Runtime entries intact, Agent Connect on r14's revision again
 #   4. scripts/upgrade.sh with PI_INSTALL_TEST_AFTER_START failing after the candidate
 #      served: the previous units come back and r14 restarts on the same volume
 #
@@ -109,22 +108,14 @@ wrappers_work() {
     ! grep -q 'sync failed' "$logs/$cli-version-$1.err" || fail "$cli wrapper sync failed ($1)"
   done
 }
-# agent_connect_page <version>: Settings -> Agent Connect through the gateway, as the page asks it (token from
-# /paseo/setup, then /api/paseo): the plugin of the serving image answers, installed and enabled, not in error.
-agent_connect_page() {
-  podman exec -i pi-web node -e '
-  const want=process.argv[1], base="http://127.0.0.1:30141";
-  const auth=process.env.PI_WEB_PASSWORD?{authorization:"Basic "+Buffer.from("pi:"+process.env.PI_WEB_PASSWORD).toString("base64")}:{};
-  (async()=>{
-    const page=await fetch(base+"/paseo/setup",{headers:auth}); const html=await page.text();
-    const token=/<meta name="paseo-token" content="([0-9a-f]{64})"/.exec(html)?.[1];
-    if(page.status!==200||!token) throw new Error("Agent Connect settings page: HTTP "+page.status+", token "+!!token);
-    const answer=await fetch(base+"/api/paseo",{headers:{...auth,"x-paseo-token":token,"sec-fetch-site":"same-origin"}});
-    const state=await answer.json();
-    if(answer.status!==200||state.installed!==true||state.enabled!==true||state.version!==want||state.phase==="error")
-      throw new Error("Agent Connect page: HTTP "+answer.status+" "+JSON.stringify({installed:state.installed,enabled:state.enabled,version:state.version,phase:state.phase}));
-    console.log("Settings -> Agent Connect: "+state.version+", phase "+state.phase);
-  })().catch(error=>{console.error(error.message);process.exit(1);});' "$1" || fail "Agent Connect settings page (want $1)"
+# agent_connect <old|new> <record|check|restart>: Settings -> Agent Connect on the serving image through the gateway,
+# as the page asks it (tests/paseo-host-check.mjs): the bundled plugin, its daemon running this image's runtime
+# revision, identity and credentials as recorded on r14; restart also stops and starts it from the page.
+agent_connect() {
+  local version
+  version=$(node -p 'require(process.argv[1]).agentConnect.version' "$([[ $1 == old ]] && echo "$old" || echo "$REPO")/cli-runtime/versions.json")
+  podman exec -i -e AC_VERSION="$version" -e AC_MODE="$2" pi-web node --input-type=module <"$REPO/tests/paseo-host-check.mjs" \
+    || fail "Settings -> Agent Connect ($1 image, $2)"
 }
 # The provider and user data every r14 step must keep, and the Runtime entries of a migrated volume.
 runtime_volume_ok() {
@@ -165,7 +156,7 @@ if [[ $from == r14 ]]; then
   podman exec pi-web node /usr/local/bin/pi-agent-share-state.mjs
   runtime_volume_ok
   legacy_mcp_answers
-  agent_connect_page "$(node -p 'require(process.argv[1]).agentConnect.version' "$old/cli-runtime/versions.json")"
+  agent_connect old record
 
   step "(a) scripts/upgrade.sh from r14 to this checkout: a plain image switch"
   prev_id=$(running_id)
@@ -179,7 +170,7 @@ if [[ $from == r14 ]]; then
   runtime_volume_ok
   legacy_mcp_answers
   wrappers_work upgraded
-  agent_connect_page "$(node -p 'require(process.argv[1]).agentConnect.version' "$REPO/cli-runtime/versions.json")"
+  agent_connect new restart
 
   step "writes on the candidate, then r14's own install.sh"
   in_pi '
@@ -216,7 +207,7 @@ if [[ $from == r14 ]]; then
     assert.equal(read("workspace/after.txt"),"written on the candidate");'
   legacy_mcp_answers
   wrappers_work back-on-r14
-  agent_connect_page "$(node -p 'require(process.argv[1]).agentConnect.version' "$old/cli-runtime/versions.json")"
+  agent_connect old check
 
   step "(b) scripts/upgrade.sh with a candidate that fails after serving: r14 restarts on the same volume"
   prev_id=$(running_id)
@@ -241,6 +232,7 @@ SH
   [[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the r14 image ID after recovery"
   healthy recovered
   runtime_volume_ok
+  agent_connect old check
   # Same Runtime on both sides: the volume is not restored, so what the failed candidate wrote stays.
   in_pi 'require("node:assert/strict").equal(require("node:fs").readFileSync("/data/pi-agent/workspace/failure-write.txt","utf8"),"written while the failed candidate served")'
   legacy_mcp_answers

@@ -27,7 +27,8 @@ const starts = Number(startsArg || 5);
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
 const evidence = process.env.EVIDENCE_DIR;
 const TARGET_MS = 15200;
-const END = /^(服務已啟動|服務啟動失敗|服務啟動未完成|服務沒有開始啟動|尚未確認啟動完成)/;
+// Every way the page ends a start, including a refused request and a timed-out answer (then no wait to the deadline).
+const END = /^(服務已啟動|服務啟動失敗|服務啟動未完成|服務沒有開始啟動|尚未確認啟動完成|服務需要重新啟動|操作未完成|等待回應逾時|另有服務操作)/;
 const OWNER = '/data/pi-agent/pi-paseo/daemon/.pi-paseo-owner.json';
 
 // The tunnel: each browser connection becomes `podman exec -i <container> node <pipe to 127.0.0.1:30141>`.

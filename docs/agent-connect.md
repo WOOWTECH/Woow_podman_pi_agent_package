@@ -62,7 +62,8 @@ previous image has ended with it: the plugin starts the new release by itself
 plugin upgrade under a running daemon gives. `tests/shared-runtime-image-cycle.sh`
 starts Agent Connect on the published r14 image, serves the same volume with the
 candidate and checks the daemon's revision, its identity files and the provider
-credentials, then stops and starts from the page. The
+credentials, then stops and starts from the page; `upgrade-host` checks the same on
+the real Quadlet upgrade from r14, back to r14 and after a failed upgrade. The
 plugin's `runtimeReady` verifies the baked runtime, PID-lock and Tasks patches.
 Its native Claude SDK is copied in a separate layer to keep compressed image
 layers within 256 MiB. No client is bundled at `/paseo-web`; connection targets
