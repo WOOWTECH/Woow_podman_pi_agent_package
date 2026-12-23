@@ -9,7 +9,7 @@ set -euo pipefail
 candidate=${1:?candidate image required}
 previous=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396
 case $candidate in
-  *-slim) r14=ghcr.io/woowtech/woow-podman-pi-agent-host-slim@sha256:6b962a6d2aad2251b0285f3c410d12c384bee07f610612474c034eb6a4bfac2f ;;
+  *-slim) r14=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:6b962a6d2aad2251b0285f3c410d12c384bee07f610612474c034eb6a4bfac2f ;;
   *) r14=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:292dc4fcf358e1e6ccb1e468e4367bf0db0d39738ea3f7cfac1f443f0813529c ;;
 esac
 work=$(mktemp -d)
