@@ -121,7 +121,12 @@ node_in "$r14" "$r14vol" -e '
   assert.equal(claude.mcpServers.gui_after,undefined);
   assert.equal(JSON.parse(read("mcp.json")).mcpServers.gui_after.command,"synthetic-after");
   assert.match(read("home/.codex/config.toml"),/\[mcp_servers\.private_after\]/);
-  for(const name of ["probe","after-skill","private-after"]) assert.ok(fs.existsSync(base+"skills/"+name+"/SKILL.md"),name);
+  for(const name of ["probe","after-skill"]) assert.ok(fs.existsSync(base+"skills/"+name+"/SKILL.md"),name);
+  assert.equal(fs.realpathSync(base+"home/.claude/skills/after-skill/SKILL.md"),base+"skills/after-skill/SKILL.md");
+  // A private Claude skill stays private to Claude Code: the Runtime links shared skills next to it and leaves it in place.
+  assert.ok(!fs.lstatSync(base+"home/.claude/skills/private-after").isSymbolicLink(),"private-after stays a real directory");
+  assert.equal(fs.readFileSync(base+"home/.claude/skills/private-after/SKILL.md","utf8"),"---\nname: private-after\ndescription: synthetic\n---\n");
+  assert.ok(!fs.existsSync(base+"skills/private-after"),"private-after is not shared");
   assert.equal(read("workspace/after.txt"),"written on the candidate");'
 serve "$r14" "$r14vol" "pi-shared-r14-serve-${work##*.}"
 unserve "pi-shared-r14-serve-${work##*.}"

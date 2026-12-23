@@ -26,8 +26,9 @@
 // field r13 does not render into the block (type, description, enabled,
 // timeout, protocol, exposure, toolExposure, oauth, auth), therefore cannot be
 // told apart from r13's own copy: it is taken for r13's own and r13 overwrites
-// it at its start. The pre-migration export keeps it. README step 3 and
-// tests/shared-runtime.mjs ('known limitation') pin this behaviour.
+// it at its start. The pre-migration export keeps it. README step 3 documents
+// it; tests/shared-runtime.mjs ('known limitation') pins the behaviour and
+// tests/legacy-rollback-docs.test.mjs the documents.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';

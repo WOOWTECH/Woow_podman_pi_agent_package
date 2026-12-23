@@ -185,7 +185,12 @@ if [[ $from == r14 ]]; then
     assert.equal(JSON.parse(read("home/.claude.json")).mcpServers.private_after.command,"private");
     assert.match(read("home/.codex/config.toml"),/\[mcp_servers\.private_after\]/);
     assert.deepEqual(JSON.parse(read("mcp.json")).mcpServers.legacy_echo.args,["/data/pi-agent/legacy-echo.mjs","--edited-on-the-candidate"]);
-    for(const name of ["probe","after-skill","private-after"]) assert.ok(fs.existsSync(base+"skills/"+name+"/SKILL.md"),name);
+    for(const name of ["probe","after-skill"]) assert.ok(fs.existsSync(base+"skills/"+name+"/SKILL.md"),name);
+    assert.equal(fs.realpathSync(base+"home/.claude/skills/after-skill/SKILL.md"),base+"skills/after-skill/SKILL.md");
+    // A private Claude skill stays private to Claude Code: the Runtime links shared skills next to it and leaves it in place.
+    assert.ok(!fs.lstatSync(base+"home/.claude/skills/private-after").isSymbolicLink(),"private-after stays a real directory");
+    assert.equal(fs.readFileSync(base+"home/.claude/skills/private-after/SKILL.md","utf8"),"---\nname: private-after\ndescription: synthetic\n---\n");
+    assert.ok(!fs.existsSync(base+"skills/private-after"),"private-after is not shared");
     assert.equal(read("workspace/after.txt"),"written on the candidate");'
   legacy_mcp_answers
   wrappers_work back-on-r14
@@ -399,18 +404,33 @@ in_pi '
   assert.equal(claude.oauthAccount.id,"synthetic-host");'
 
 step "(d) a hand-edited r13 MCP entry, then a failed upgrade: r13 stays stopped and says how to start it"
-prev_id=$(running_id)
-in_pi '
-  const fs=require("node:fs"),f="/data/pi-agent/home/.claude.json",c=JSON.parse(fs.readFileSync(f,"utf8"));
-  c.mcpServers.legacy_echo={...c.mcpServers.legacy_echo,env:{HAND_EDITED:"1"}};
-  fs.writeFileSync(f,JSON.stringify(c,null,2));'
-log=$logs/8-upgrade-failure-refused.log
-failed_upgrade "$log"
+# r13's claude/codex wrappers run its sync, which rewrites the generated entry from mcp.json; the restarted r13 runs
+# them on its own (Agent Connect checks the providers: codex leaves home/.codex/tmp/arg0, see (b)). If that happens
+# between the edit and the stopped-volume backup, r13 itself has discarded the edit before the upgrade began, and the
+# attempt proves nothing either way: it is recognised by the pre-migration export, which then lacks the edit, and
+# repeated. A refusal is only accepted, and a restart only fails the test, when the export holds the edit.
+for attempt in 1 2 3; do
+  sleep 20
+  prev_id=$(running_id)
+  in_pi '
+    const fs=require("node:fs"),f="/data/pi-agent/home/.claude.json",c=JSON.parse(fs.readFileSync(f,"utf8"));
+    c.mcpServers.legacy_echo={...c.mcpServers.legacy_echo,env:{HAND_EDITED:"1"}};
+    fs.writeFileSync(f,JSON.stringify(c,null,2));'
+  log=$logs/8-upgrade-failure-refused-$attempt.log
+  failed_upgrade "$log"
+  rb=$(newest 'upgrade-*')
+  before=$(verify_sums "$rb/before-runtime")
+  tar_has "$before" home/.claude.json HAND_EDITED && break
+  grep -q 'rolled back to' "$log" || { tail -n 40 "$log"; fail "refused although the pre-migration export lacks the hand edit"; }
+  echo "attempt $attempt: r13's own sync replaced the hand edit before the stopped-volume backup; repeating"
+  [[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the original image ID after the void attempt"
+  healthy "void-attempt-$attempt"
+  rm -rf -- "$rb"  # its two exports hold nothing this test needs; keep the runner's disk for the next attempt
+  ((attempt < 3)) || fail "r13 replaced the hand edit before the backup in every attempt"
+done
 ! grep -q 'rolled back to' "$log" || fail "r13 was restarted over a hand-edited entry"
 grep -qF 'home/.claude.json: legacy_echo: r13 would replace' "$log" || { tail -n 40 "$log"; fail "the refusal does not name the entry"; }
 grep -qF 'systemctl --user start pi-web.service' "$log" || { tail -n 40 "$log"; fail "no manual start command"; }
-rb=$(newest 'upgrade-*')
-before=$(verify_sums "$rb/before-runtime")
 after=$(verify_sums "$rb/after-runtime")
 grep -qF "$before" "$log" || { tail -n 40 "$log"; fail "the refusal does not name the pre-migration export"; }
 grep -qF "$after" "$log" || { tail -n 40 "$log"; fail "the refusal does not name the failed version's export"; }

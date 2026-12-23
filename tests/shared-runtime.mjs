@@ -523,9 +523,8 @@ test('known limitation: an identical edit in the Claude entry and the Codex bloc
   const header = readFileSync(rollbackCheck, 'utf8').split('\nimport ')[0];
   assert.match(header, /Known limitation: r13 keeps no record/);
   assert.match(header, /identically in the Claude entry and inside\n\/\/ the managed Codex block/);
-  const readme = name => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8');
-  assert.match(readme('README.md'), /Known limitation: the previous image keeps no record of what it wrote/);
-  assert.match(readme('README_zh-TW.md'), /已知限制：舊映像除了它管理的 Codex 區塊以外，沒有記錄自己寫過什麼/);
+  // README step 3 (both languages) and docs/shared-agent-state.md are not in the image: tests/legacy-rollback-docs.test.mjs
+  // pins them from the checkout.
 }));
 
 test('rollback keeps a private skill whose name is also shared and reports it', () => fixture(ctx => {
