@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/backup-format.sh: the 0.12.0-r16 backup format without a real Podman. podman and
-# systemctl are shims over plain directories (`podman unshare` runs the command as is), so
+# systemctl are shims over plain directories (`podman unshare` runs the command under umask 022, as podman does), so
 # this runs anywhere with GNU tar; tests/upgrade-host.sh does the same on a real rootless
 # Podman host.
 #   - scripts/backup.sh writes a .tar.gz without PI_BACKUP_EXCLUDES (speech models, Codex
@@ -36,7 +36,7 @@ case "$1 ${2:-}" in
   'volume export') tar -cf "$5" -C "$v/$3" . ;;
   'container exists') exit 1 ;;
   ps\ *) exit 0 ;;
-  unshare\ *) shift; exec "$@" ;;
+  unshare\ *) shift; umask 022; exec "$@" ;;  # like podman unshare: the caller's umask is not kept
   *) echo "podman shim: unexpected: $*" >&2; exit 1 ;;
 esac
 SH

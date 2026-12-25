@@ -117,8 +117,10 @@ pi_backup_volume() {
   for p in "${PI_BACKUP_EXCLUDES[@]}"; do ex+=("--exclude=$p"); done
   # Exit 1 is GNU tar's "some files changed while being read" (a hot backup); the archive is
   # complete otherwise. Anything else is a failure. Sockets are skipped with a notice.
+  # The file is created here, by this account under umask 077, not inside the user
+  # namespace (podman unshare does not keep the caller's umask).
   (umask 077 && podman unshare tar --numeric-owner --anchored --wildcards --no-wildcards-match-slash "${ex[@]}" \
-    -I 'gzip -1' -cf "$out.partial" -C "$mp" .) || rc=$?
+    -I 'gzip -1' -cf - -C "$mp" . >"$out.partial") || rc=$?
   if ((rc == 1)); then
     ql_warn "tar reported files that changed while being read; stop pi-web for a consistent backup"
   elif ((rc != 0)); then
