@@ -21,7 +21,7 @@ _pi_hasnt() { [[ $1 != *"$2"* ]]; }
 _pi_re() { [[ $1 =~ $2 ]]; }
 
 pi_version=$(sed -n 's/^ARG PI_WEB_VERSION=//p' "$REPO/Containerfile" | head -n1)
-for variant in example fixture-slim; do
+for variant in example fixture-slim fixture-full; do
   unit=$(_pi_gen "$variant" pi-web.service)
   exec_line=$(grep '^ExecStart=' <<<"$unit" || true)
   echo "== invariants: $variant"
@@ -40,7 +40,7 @@ for variant in example fixture-slim; do
   # The settings page's env_vars: Quadlet keeps the %h path for systemd to expand.
   _pi_check "$variant: extra env file via %h" _pi_has "$exec_line" '--env-file %h/.config/pi-agent/pi-agent-extra.env'
   _pi_check "$variant: video tools reset switch off" _pi_has "$exec_line" '--env RESET_VIDEO_TOOLS=false'
-  # example sets PI_LOG_LEVEL=info; the slim fixture predates it and keeps the old info.
+  # example and the full fixture set PI_LOG_LEVEL=info; the slim fixture predates it and keeps the old info.
   _pi_check "$variant: LOG_LEVEL info" _pi_has "$exec_line" '--env LOG_LEVEL=info'
   _pi_check "$variant: host UID/GID mapped unchanged" _pi_has "$exec_line" '--userns keep-id'
   _pi_check "$variant: dynamic nonroot user" _pi_has "$exec_line" '--user=%U:%G'
@@ -53,10 +53,17 @@ for variant in example fixture-slim; do
   _pi_check "$variant: requires podman.socket" _pi_has "$unit" 'Requires=podman.socket'
   case $variant in
     example)
-      _pi_check "$variant: image pinned to the Containerfile's pi-web $pi_version" \
+      # 0.12.0-r16: a new host gets the slim image; the video tools are opt-in (PI_VIDEO_TOOLS=true).
+      _pi_check "$variant: image pinned to the Containerfile's pi-web $pi_version (slim by default)" \
+        _pi_re "$exec_line" "localhost/woow-podman-pi-agent-host:${pi_version//./\\.}-r[0-9]+-slim\$"
+      _pi_check "$variant: video pipeline off by default" _pi_has "$exec_line" '--env VIDEO_PIPELINE_ENABLED=false'
+      _pi_check "$variant: TZ rendered" _pi_has "$exec_line" '--env TZ=Asia/Taipei'
+      ;;
+    fixture-full)
+      _pi_check "$variant: full image pinned to the Containerfile's pi-web $pi_version" \
         _pi_re "$exec_line" "localhost/woow-podman-pi-agent-host:${pi_version//./\\.}-r[0-9]+\$"
       _pi_check "$variant: video pipeline on" _pi_has "$exec_line" '--env VIDEO_PIPELINE_ENABLED=true'
-      _pi_check "$variant: TZ rendered" _pi_has "$exec_line" '--env TZ=Asia/Taipei'
+      _pi_check "$variant: exactly one VIDEO_PIPELINE_ENABLED" _pi_re "$(grep -o 'VIDEO_PIPELINE_ENABLED=[a-z]*' <<<"$exec_line" | wc -l)" '^1$'
       ;;
     fixture-slim)
       _pi_check "$variant: slim image tag" _pi_re "$exec_line" "localhost/woow-podman-pi-agent-host:${pi_version//./\\.}-r[0-9]+-slim\$"

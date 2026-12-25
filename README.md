@@ -55,7 +55,7 @@ What is **identical** on purpose: the `pi` launcher wrapper, the CJK path patch,
 ---
 
 ## Install
-**Image revision 0.12.0-r15** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.29 and the Omnigent plugin 0.3.44 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on).
+**Image revision 0.12.0-r16** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.29 and the Omnigent plugin 0.3.44 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on). New installs use the slim image (no video tools; `PI_VIDEO_TOOLS=true` turns them on), backups leave out speech models, caches and other data that is downloaded again (restore takes the new `.tar.gz` and the old `.tar`), and `scripts/prune-speech-models.sh` removes a speech model left over while dictation is off.
 
 
 Requires rootless Podman ≥ 4.9 (Quadlet keep-id; tested with 4.9.3 on Ubuntu 24.04),
@@ -99,20 +99,26 @@ causes downtime.
 | `--no-start` | install the units and `daemon-reload`, but start or restart nothing |
 | `--dry-run` | render, validate and report what would change; touch nothing |
 
-The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r15`) and is
+The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r16`) and is
 pinned in `quadlet/pi-web.container`; `Pull=never`, because `install.sh` uses
 the images built on the host itself.
 
 The arm64 host-control image is also published as
 `ghcr.io/woowtech/woow-podman-pi-agent-host` by `.github/workflows/publish.yml`
-when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r15`):
+when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r16`):
 `<tag>` is the full image and `<tag>-slim` the `PI_VIDEO_TOOLS=false` one. Each
 release's notes carry both arm64 manifest digests; pull by digest, not by tag.
 A published tag is never overwritten: change the image, bump `-rN`. The base
 image is not published.
 
-First boot on a fresh volume downloads roughly 720MB of video tooling in the
-background. **The UI is usable throughout.**
+New installs use the **slim image** (no video tools) since 0.12.0-r16. To turn
+the video tools on, set `PI_VIDEO_TOOLS=true` in `~/.config/pi-agent/pi-agent.env`
+and run `./scripts/install.sh` again (or switch on Cockpit → Settings → 影片工具):
+it builds the full image and restarts pi-web, whose first boot then downloads
+roughly 720MB of video tooling into the volume in the background. **The UI is
+usable throughout.** A host installed before r16 keeps the value its env file
+already has (`true` from the old example), so an upgrade does not drop its video
+tools.
 
 ### Settings
 
@@ -124,7 +130,7 @@ read the file. Change a value, then run `./scripts/install.sh` again.
 |---|---|---|
 | `PI_TZ` | `Asia/Taipei` | container timezone (`Environment=TZ=`) |
 | `PI_LOG_LEVEL` | `info` | pi-web log level, rendered as `Environment=LOG_LEVEL=`: `error`, `warn`, `info` or `debug` (the HA add-on's `log_level`, the PaaS chart's `logLevel`). An env file without the key keeps `info` |
-| `PI_VIDEO_TOOLS` | `true` | `false` builds the slim image (`--build-arg VIDEO_TOOLS=0`, about 700MB, no ffmpeg / Chromium libraries / CJK fonts / rclone), tags it `…-slim` and sets `VIDEO_PIPELINE_ENABLED=false` |
+| `PI_VIDEO_TOOLS` | `false` (since 0.12.0-r16; missing = `false`) | `false` builds the slim image (`--build-arg VIDEO_TOOLS=0`, about 700MB, no ffmpeg / Chromium libraries / CJK fonts / rclone), tags it `…-slim` and sets `VIDEO_PIPELINE_ENABLED=false`. `true` builds the full image with the video toolchain and sets `VIDEO_PIPELINE_ENABLED=true` |
 
 Extra environment variables for pi-web (proxy settings, provider base-URL
 overrides, Playwright download mirrors) go in
@@ -180,12 +186,14 @@ Apart from the first shared Runtime migration below, it does not restore the
 data volume. Check the service and backup before any retry. A failed recovery
 requires manual review.
 
-From 0.12.0-r14 (the same shared Runtime 0.1.6) the upgrade is a plain image
-switch: no stopped-volume backup and no migration; the default hot export still
-runs. To go back, run `./scripts/install.sh` from the kept r14 checkout while the
-r14 image is present: r14 serves the same volume with everything written
-meanwhile. CI checks both paths on a real rootless Podman host
-(`upgrade-host`, `r14-to-candidate`).
+From 0.12.0-r15 or r14 (the same shared Runtime 0.1.6) the upgrade is a plain
+image switch: no stopped-volume backup and no migration; the default hot backup
+still runs (in the `.tar.gz` format, see [Backup and restore](#backup-and-restore)).
+To go back, run `./scripts/install.sh` from the kept old checkout while its image
+is present: it serves the same volume with everything written meanwhile. CI
+checks both paths on a real rootless Podman host (`upgrade-host`,
+`r15-to-candidate` and `r14-to-candidate`), including a restore of the new
+`.tar.gz` and of the old side's `.tar`.
 
 #### First upgrade to the shared Runtime (0.12.0-r13 or earlier → r14 or later)
 
@@ -269,15 +277,56 @@ or later again instead simply migrates afresh.
 ### Backup and restore
 
 ```bash
-./scripts/backup.sh                 # cold: stops pi-web for the export, then starts it
+./scripts/backup.sh                 # cold: stops pi-web for the backup, then starts it
 ./scripts/backup.sh --hot           # no stop; a session written meanwhile may be torn
-./scripts/restore.sh ~/backups/pi-agent/pi-agent-data-<ts>.tar
+./scripts/backup.sh --full          # everything, as the plain .tar of `podman volume export`
+./scripts/restore.sh ~/backups/pi-agent/pi-agent-data-<ts>.tar.gz   # or an old .tar
 ```
 
 Backups land in `~/backups/pi-agent/` as 0600 files in a 0700 directory, each
-with a `.sha256`. **They contain `models.json`, and therefore the provider API
-key.** `restore.sh` verifies the checksum, asks for confirmation, exports the
-current contents first, then replaces the volume and runs the smoke test.
+with a `.sha256`. **They contain `models.json` and the provider logins, and
+therefore the provider API keys.** Since 0.12.0-r16 the data backup is a
+`.tar.gz` that leaves out what is downloaded or rebuilt again when missing
+(`PI_BACKUP_EXCLUDES` in `scripts/common.sh`, the same set as the Home Assistant
+add-on's backups):
+
+| Left out | Why it is safe |
+|---|---|
+| `pi-paseo/daemon/models/local-speech` (and the same under `home/.pi/agent/…`, `home/.paseo/…`) | Paseo dictation models (about 630 MB); downloaded again if dictation is turned on |
+| `home/.codex/tmp`, `home/.codex/packages` | Codex start-up links and the app-server Codex installs for itself |
+| `home/.cache`, `home/*/node_modules`, `omnigent-plugin/uv-cache` | package caches |
+| `venv`, `playwright-cache` | video tools (about 720 MB); reinstalled at the next start of the full image |
+| `projects/*/clips`, `projects/*/segments` | video intermediates |
+| `sessions/*.jsonl.tmp`, `sessions/*/*.jsonl.tmp` | half-written session files |
+| `ai-accounts/.login-*` | an AI-account sign-in in progress (swept at the next start) |
+
+Everything else, including the Paseo daemon identity (`server-id`,
+`daemon-keypair.json`), stays, with its numeric owner and mode (0600 files
+come back 0600). `upgrade.sh` (hot backup, stopped-volume backups of a Runtime
+migration), `rollback-runtime.sh` and `restore.sh`'s own safety backup use the
+same format; `uninstall.sh --purge` still takes a full export.
+
+`restore.sh` recognises the archive by its content: the new `.tar.gz` or an
+old `.tar` from 0.12.0-r15 and earlier (or `--full`). It verifies the checksum,
+asks for confirmation, backs up the current contents first, then replaces the
+volume and runs the smoke test. Anything else is refused before the volume is
+touched.
+
+#### Leftover speech models
+
+Agent Connect 0.1.28 and earlier (0.12.0-r14 and older) let Paseo download a
+dictation model (about 630 MB) at its first start. Since r15 dictation is off
+unless you turn it on, but the downloaded files stay. Nothing removes them
+automatically; when you want the space back:
+
+```bash
+./scripts/prune-speech-models.sh        # shows what would be removed and how much
+./scripts/prune-speech-models.sh --yes  # removes pi-paseo/daemon/models/local-speech
+```
+
+It only acts when Paseo's `config.json` says `features.dictation.enabled: false`
+and `PASEO_DICTATION_ENABLED` is not set in `pi-agent-extra.env`; otherwise it
+changes nothing (exit 3). Turning dictation on later downloads the model again.
 
 ### Uninstall
 
@@ -302,7 +351,7 @@ cd Woow_podman_pi_agent_package && git pull
 
 The old files are copied to `~/.local/state/woow-quadlet/pi-agent/` (`replaced/`,
 `adopted/`) before they are overwritten. Mounts, environment, network, volume
-and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r15`)
+and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r16`)
 and the auto-update label goes. To roll back, copy the old files back and run
 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`;
 the old `:latest` image is still there.
@@ -353,10 +402,11 @@ scripts/
   install.sh               build images, render, install, restart on change, smoke
   upgrade.sh               backup, build, switch, smoke, automatic rollback
   rollback-runtime.sh      remove the shared Runtime's writes before going back to r13
-  backup.sh restore.sh     pi-agent-data export / import
+  backup.sh restore.sh     pi-agent-data backup (.tar.gz without regenerable data) / restore (also old .tar)
+  prune-speech-models.sh   opt-in removal of leftover dictation models while dictation is off
   uninstall.sh             removal, volume kept unless --purge
   render-args.sh           values computed from the env file (shared with tests/dryrun.sh)
-  common.sh                adoption of the helper units an earlier install.sh left behind; backup space check
+  common.sh                adoption of the helper units an earlier install.sh left behind; backup space check; backup format and excludes
   reset-video-tools.sh     reinstall the video tools once (the settings page's maintenance action)
   settings.py              entry point of the Cockpit settings page (runs lib/woow_app_settings.py)
   lib/quadlet-lib.sh       vendored WOOWTECH Quadlet library (do not edit; CI checks its hash)

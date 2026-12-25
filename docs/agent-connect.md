@@ -1,4 +1,4 @@
-# Agent Connect / Omnigent in Podman 0.12.0-r15
+# Agent Connect / Omnigent in Podman 0.12.0-r16
 
 The image contains the released Agent Connect 0.1.29 and Omnigent plugin 0.3.44
 pair ([v0.1.29](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.29),
@@ -53,6 +53,14 @@ restart. The model is then downloaded into the volume at
 `/data/pi-agent/pi-paseo/daemon/models/local-speech`.
 語音聽寫預設關閉；要用的話在 Paseo App 的主機設定打開，或把上述 `config.json` 的
 `features.dictation.enabled` 改成 `true`（約 630 MB 語音模型會下載到資料卷）。
+
+A model downloaded by an older release (dictation was on by default up to
+Agent Connect 0.1.28, i.e. 0.12.0-r14) stays in the volume. Since 0.12.0-r16 it is
+left out of `scripts/backup.sh` backups, and `scripts/prune-speech-models.sh --yes`
+removes it on request while dictation is off (see the README, "Leftover speech
+models"); nothing removes it automatically.
+舊版下載的語音模型會留在資料卷：r16 起備份不含它；語音聽寫關閉時可執行
+`scripts/prune-speech-models.sh --yes` 自行清掉，不會自動刪除。
 
 The official Paseo CLI/server is 0.18.1, runtime 0.18.1-r1-650ff47586d4 (0.1.28's
 was 0.18.1-r1-5c179b2ea977; 0.1.29 changed only the runtime lock, for npm audit

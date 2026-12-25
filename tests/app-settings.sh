@@ -291,6 +291,23 @@ try:
         check(not any(secret in text for text in leaks), 'a secret leaked into stdout, argv or the state files')
         print(f'app-settings: ok: {SECRET_FIELD} is stored 0600 and never printed')
 
+    # 0.12.0-r16: a new host (the example env file) uses the slim image, where the reset action is unavailable;
+    # turning the video tools on (an image rebuild, so confirmed) makes it available.
+    code, answer, _ = settings('get')
+    action = next(entry for entry in answer['actions'] if entry['id'] == ACTION)
+    check(action['available'] is False and action.get('note'), f'reset-video-tools on a new (slim) host: {action}')
+    check(answer['values']['video_tools'] is False, f'video_tools on a new host: {answer["values"]["video_tools"]}')
+    code, answer, _ = settings('apply', request={'set': {'video_tools': True}})
+    check(code == 1 and answer['code'] == 'confirm-required', f'video_tools on without confirm: {answer}')
+    code, answer, _ = settings('apply', request={'set': {'video_tools': True}, 'confirm': ['video_tools']})
+    check(code == 0, f'video_tools on: {answer}')
+    expect_background(answer, install=True, restart=[])
+    expect_lines({ENV_REL: ['PI_VIDEO_TOOLS=true']})
+    code, answer, _ = settings('get')
+    action = next(entry for entry in answer['actions'] if entry['id'] == ACTION)
+    check(action['available'] is True, f'reset-video-tools with the video tools on: {action}')
+    print('app-settings: ok: a new host is slim; turning the video tools on needs its confirmation and enables the reset')
+
     if ACTION:
         code, answer, _ = settings('action', ACTION, request={})
         action = next(entry for entry in MANIFEST['actions'] if entry['id'] == ACTION)

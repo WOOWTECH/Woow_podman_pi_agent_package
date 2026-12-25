@@ -1,7 +1,10 @@
 # Real host upgrade from each supported old side (tests/upgrade-host.sh):
-#   r14  the previous release (same shared Runtime): install the published 0.12.0-r14 with its
-#        own scripts/install.sh, this checkout's scripts/upgrade.sh (plain switch), r14's
-#        install.sh again (going back), and a candidate that fails after serving (recovery).
+#   r15  the previous release, and r14 (same shared Runtime): install the published release
+#        with its own scripts/install.sh, a backup with its own scripts/backup.sh (old .tar),
+#        this checkout's scripts/upgrade.sh (plain switch, hot backup in the r16 .tar.gz
+#        format), this checkout's scripts/restore.sh from the .tar.gz and from the old .tar
+#        (data, logins, 0600 identity), scripts/prune-speech-models.sh, the old install.sh
+#        again (going back), and a candidate that fails after serving (recovery).
 #   r13  the legacy first-Runtime migration, straight to this version: success path,
 #        scripts/rollback-runtime.sh back to r13, and failed upgrades with volume recovery
 #        (also after an MCP edit in Pi Web, and the refused restart over a hand-edited entry).
@@ -42,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: [r14, r13]
+        from: [r15, r14, r13]
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +55,9 @@ jobs:
 
       - name: Backup space precheck (unit)
         run: bash tests/backup-space.sh
+
+      - name: Backup format and restore of both formats (unit, shims)
+        run: bash tests/backup-format.sh
 
       - name: Rootless Podman with a lingering systemd --user manager
         run: |

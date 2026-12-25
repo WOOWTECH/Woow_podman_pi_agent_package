@@ -271,7 +271,8 @@ node_in "$previous" "$trial" -e '
   const base="/data/pi-agent/";
   assert.doesNotMatch(files.readFileSync(base+"home/.codex/config.toml","utf8"), /late_private|pi_shared_runtime/);
   assert.equal(files.readFileSync(base+"workspace/private","utf8"),"original-workspace");'
-retained=("$work"/retained/*.tar)
+# restore.sh's safety backup of the failed volume: the r16 .tar.gz (GNU tar reads it as is).
+retained=("$work"/retained/*.tar.gz)
 [[ ${#retained[@]} == 1 && -f ${retained[0]} ]]
 member=$(tar -tf "${retained[0]}" | awk '$0 == "home/.codex/config.toml" || $0 == "./home/.codex/config.toml"')
 test -n "$member"

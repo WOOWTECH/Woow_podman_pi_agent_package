@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.12.0-r16
+
+- **Backups leave out data that is downloaded again.** `scripts/backup.sh`
+  now writes `pi-agent-data-<ts>.tar.gz` (a `podman unshare tar` of the volume,
+  numeric owners and modes kept) without the regenerable set the Home Assistant
+  add-on also excludes (0.15.44/0.15.45): Paseo dictation models
+  (`pi-paseo/daemon/models/local-speech`, about 630 MB, also under
+  `home/.pi/agent/…` and `home/.paseo/…`), `home/.codex/tmp`,
+  `home/.codex/packages`, `home/.cache`, `home/*/node_modules`,
+  `omnigent-plugin/uv-cache`, the video `venv` and `playwright-cache` (about
+  720 MB), `projects/*/clips|segments`, `sessions/*.jsonl.tmp` and
+  `ai-accounts/.login-*`. The list is `PI_BACKUP_EXCLUDES` in
+  `scripts/common.sh`. The same format is used by `upgrade.sh` (its hot backup
+  and the stopped-volume backups of a Runtime migration), `rollback-runtime.sh`
+  and `restore.sh`'s safety backup. `backup.sh --full` still writes the old
+  plain `.tar` of `podman volume export`; `uninstall.sh --purge` keeps its full
+  final export.
+  備份改成 `.tar.gz`，不再包含語音模型、快取、影片工具等會重新下載的資料（與 HA 外掛相同的排除清單）；`--full` 仍可做完整匯出。
+- `scripts/restore.sh` recognises the archive by its content: the new
+  `.tar.gz`, or an old `.tar` from 0.12.0-r15 and earlier (or `--full`); a
+  renamed file works too, and anything else is refused before the volume is
+  touched. The Paseo daemon identity (`server-id`, `daemon-keypair.json`) and
+  the login files come back 0600, so Agent Connect starts after a restore with
+  the same identity (no DAEMON_IDENTITY_UNSAFE).
+  還原同時接受新的 `.tar.gz` 與舊的 `.tar`（依內容判斷），身分檔與登入檔權限維持 0600。
+- **New installs use the slim image.** `config/pi-agent.env.example`,
+  `config/settings.json` and a missing key now mean `PI_VIDEO_TOOLS=false`
+  (no ffmpeg, Chromium libraries, CJK fonts or rclone; no 720 MB first-boot
+  download). The video tools are opt-in: set `PI_VIDEO_TOOLS=true` and run
+  `scripts/install.sh` again, or switch on Settings → 影片工具 in Cockpit. A host
+  installed earlier keeps the value its env file already has (`true` from the
+  old example), so upgrading does not remove its video tools.
+  新安裝預設改用精簡映像；影片工具改為自行打開（`PI_VIDEO_TOOLS=true` 或 Cockpit 設定頁），已安裝的主機沿用原設定。
+- `scripts/prune-speech-models.sh`: an opt-in cleanup for the dictation model an
+  older release downloaded (Agent Connect 0.1.28 and earlier had dictation on
+  by default). Without `--yes` it only reports the size; with `--yes` it
+  removes `pi-paseo/daemon/models/local-speech`, and only when Paseo's
+  `config.json` says `features.dictation.enabled: false` and
+  `PASEO_DICTATION_ENABLED` is not set in `pi-agent-extra.env` (otherwise exit
+  3, nothing changed; a symlink is never followed). Nothing is deleted
+  automatically.
+  新增 `scripts/prune-speech-models.sh`：語音聽寫關閉時，自行選擇清掉舊版留下的語音模型檔（不會自動刪除）。
+- CI: `upgrade-host` adds `r15-to-candidate` (the previous release) next to
+  r14 and r13. On r15 and r14 it takes a backup with the old side's own
+  `backup.sh` (old `.tar`), upgrades (hot backup in the new format, sizes
+  logged), restores the new `.tar.gz` and the old `.tar` with this checkout's
+  `restore.sh` (kept files byte-identical with the same modes, regenerable data
+  absent / present, Agent Connect running with the recorded identity), runs
+  `prune-speech-models.sh`, then goes back and recovers from a failed upgrade
+  as before. `tests/backup-format.sh` (no Podman needed; shims)
+  checks the exclude list, both formats, modes, refusals and the prune rules.
+  `tests/dryrun.local.sh` checks that the example renders the slim unit and a
+  `PI_VIDEO_TOOLS=true` fixture the full one.
+
 ## 0.12.0-r15
 
 - Bundle the released Agent Connect 0.1.29 and Omnigent plugin 0.3.44 (they

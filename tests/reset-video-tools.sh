@@ -88,7 +88,10 @@ render() (
   render_args "$1"
   ql_render "$REPO/quadlet/pi-web.container" "$1" "$REPO/quadlet/render-vars" - "${RENDER_ARGS[@]}" >"$2"
 )
-render "$REPO/config/pi-agent.env.example" "$WORK/full.container"
+render "$REPO/tests/fixtures/full.env" "$WORK/full.container"
+# Since 0.12.0-r16 the example (a new host) is the slim image: nothing to reset there.
+render "$REPO/config/pi-agent.env.example" "$WORK/example.container"
+grep -qx 'Environment=VIDEO_PIPELINE_ENABLED=false' "$WORK/example.container" || { echo 'FAIL the example env file does not render the slim unit'; exit 1; }
 render "$REPO/tests/fixtures/slim.env" "$WORK/slim.container"
 grep -qx 'Environment=RESET_VIDEO_TOOLS=false' "$WORK/full.container" || { echo 'FAIL rendered unit lacks RESET_VIDEO_TOOLS=false'; exit 1; }
 

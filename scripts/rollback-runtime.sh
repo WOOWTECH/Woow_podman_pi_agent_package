@@ -9,9 +9,9 @@
 #
 #   --yes   do not ask for confirmation (required without a terminal)
 #
-# Stops pi-web, exports the stopped volume to
-# ~/.local/state/woow-quadlet/pi-agent/runtime-rollback-<ts>/ (0600, contains the provider
-# credentials), then runs pi-agent-rollback-runtime.mjs from the installed Runtime image.
+# Stops pi-web, backs up the stopped volume to
+# ~/.local/state/woow-quadlet/pi-agent/runtime-rollback-<ts>/ (a .tar.gz without the data
+# that is downloaded again, see scripts/backup.sh; 0600, contains the provider credentials), then runs pi-agent-rollback-runtime.mjs from the installed Runtime image.
 # Using the Runtime's own ownership records it removes exactly what the Runtime wrote:
 # pi_shared_runtime in ~/.claude.json and ~/.codex/config.toml, pi_shared_memory in
 # mcp.json, the bundle's settings.json package entry, its skill links, and the bridge
@@ -66,7 +66,7 @@ if ! systemctl --user stop pi-web.service; then
 fi
 users=$(podman ps --filter "volume=$VOLUME" --format '{{.Names}}') || ql_die "cannot determine volume users"
 [[ -z $users ]] || ql_die "volume $VOLUME is still used by: $users; stop them first (pi-web is stopped)"
-backup=$(ql_backup_volume "$VOLUME" "$rb/before-rollback") || ql_die "could not export $VOLUME; nothing was changed (pi-web is stopped)"
+backup=$(pi_backup_volume "$VOLUME" "$rb/before-rollback") || ql_die "could not back up $VOLUME; nothing was changed (pi-web is stopped)"
 
 set +e
 podman run --rm --network none --userns keep-id --user "$(id -u):$(id -g)" --security-opt no-new-privileges \
@@ -86,6 +86,6 @@ cat >&2 <<EOF
 pi-web is stopped. Next, from a checkout of the previous release:
   cd <r13 checkout> && ./scripts/install.sh
   (no r13 checkout left: git worktree add ../pi-agent-r13 0.12.0-r13)
-Volume export taken before this change (contains credentials; delete it when no longer
+Volume backup taken before this change (contains credentials; delete it when no longer
 needed): $backup
 EOF
