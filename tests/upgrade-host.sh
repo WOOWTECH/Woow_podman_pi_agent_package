@@ -170,12 +170,15 @@ kept_state() {
     const fs=require("node:fs"),crypto=require("node:crypto"),base="/data/pi-agent/";
     for(const f of process.argv.slice(1)){const st=fs.statSync(base+f);console.log((st.mode&0o7777).toString(8),crypto.createHash("sha256").update(fs.readFileSync(base+f)).digest("hex"),f);}' "${KEPT[@]}"
 }
-# regen_present <yes|no>: every REGEN file is (or is not) in the serving volume.
+# regen_present <yes|no> [file...]: every given file (default: REGEN) is (or is not) in the serving volume.
 regen_present() {
+  local want=$1
+  shift
+  (($#)) || set -- "${REGEN[@]}"
   podman exec -i pi-web node -e '
     const fs=require("node:fs"),want=process.argv[1]==="yes",base="/data/pi-agent/";
     const wrong=process.argv.slice(2).filter(f=>fs.existsSync(base+f)!==want);
-    if(wrong.length){console.error((want?"missing: ":"still there: ")+wrong.join(" "));process.exit(1);}' "$1" "${REGEN[@]}"
+    if(wrong.length){console.error((want?"missing: ":"still there: ")+wrong.join(" "));process.exit(1);}' "$want" "$@"
 }
 wait_healthy() {
   local _
@@ -261,7 +264,11 @@ if [[ $from == r14 || $from == r15 ]]; then
   grep -q 'podman volume export (.tar)' "$logs/2c-restore-old.log" || fail "restore.sh did not recognise the old format"
   healthy restored-old
   [[ $(kept_state) == "$kept_before" ]] || { diff <(echo "$kept_before") <(kept_state) || true; fail "kept files or modes differ after restoring the old .tar"; }
-  regen_present yes || fail "the old .tar restore lost files"
+  # Pi Web sweeps a left-over sign-in folder (ai-accounts/.login-*) at every start, so after a full
+  # restore it is gone again by the time pi-web serves; the old .tar holds it (checked above).
+  restored_regen=()
+  for f in "${REGEN[@]}"; do [[ $f == ai-accounts/.login-* ]] || restored_regen+=("$f"); done
+  regen_present yes "${restored_regen[@]}" || fail "the old .tar restore lost files"
   runtime_volume_ok
   legacy_mcp_answers
   agent_connect new check
