@@ -5,9 +5,9 @@
 #
 #   scripts/upgrade.sh [--no-backup] [--prune]
 #
-#   (default)    hot export of pi-agent-data to ~/backups/pi-agent before anything changes
-#                (a few GB; see scripts/backup.sh)
-#   --no-backup  skip the hot export. A Runtime migration still takes a stopped-volume backup.
+#   (default)    hot backup of pi-agent-data to ~/backups/pi-agent before anything changes
+#                (.tar.gz without models, caches and the video venv; see scripts/backup.sh)
+#   --no-backup  skip the hot backup. A Runtime migration still takes a stopped-volume backup.
 #   --prune      after an image change, delete the previous base and host image tags
 #
 # Steps: build the new images while the old pi-web keeps serving -> keep copies of the
@@ -135,7 +135,7 @@ if [[ $new_image != "$prev_image" ]]; then
     ql_info "first shared Runtime migration: pi-web stops for a stopped-volume backup in $rb/before-runtime"
     systemctl --user stop pi-web.service || ql_die "could not stop pi-web for the pre-migration backup"
     if ! volume_users=$(podman ps --filter volume=pi-agent-data --format '{{.Names}}') || [[ -n $volume_users ]] ||
-      ! before_volume=$(ql_backup_volume pi-agent-data "$rb/before-runtime"); then
+      ! before_volume=$(pi_backup_volume pi-agent-data "$rb/before-runtime"); then
       if [[ $initial_state == active ]]; then systemctl --user start pi-web.service; fi
       ql_die "could not take a stopped-volume backup; upgrade stopped before switching images"
     fi
@@ -200,7 +200,7 @@ if [[ -n $before_volume ]]; then
   if [[ $initial_state == active ]] && ! podman run --rm --network none --userns keep-id --user "$(id -u):$(id -g)" \
     --security-opt no-new-privileges --entrypoint /usr/bin/node -v pi-agent-data:/data/pi-agent:ro,nocopy "$target_id" \
     /usr/local/bin/pi-agent-check-legacy-rollback.mjs; then
-    after_export=$(find "$rb/after-runtime" -maxdepth 1 -name '*.tar' -print -quit 2>/dev/null || true)
+    after_export=$(find "$rb/after-runtime" -maxdepth 1 \( -name '*.tar.gz' -o -name '*.tar' \) -print -quit 2>/dev/null || true)
     ql_warn "The previous image was not started: at its start it would overwrite the entries listed above."
     ql_warn "Pre-migration export (restored into pi-agent-data now): $before_volume"
     ql_warn "Failed version's export: ${after_export:-$rb/after-runtime}"

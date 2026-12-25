@@ -47,7 +47,7 @@
 ---
 
 ## 安裝
-**映像修訂版 0.12.0-r15** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。內建 Agent Connect 0.1.29 與 Omnigent 外掛 0.3.44；Agent Connect 的語音聽寫預設關閉，打開方式見 [docs/agent-connect.md](docs/agent-connect.md)。
+**映像修訂版 0.12.0-r16** 內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。內建 Agent Connect 0.1.29 與 Omnigent 外掛 0.3.44；Agent Connect 的語音聽寫預設關閉，打開方式見 [docs/agent-connect.md](docs/agent-connect.md)。新安裝改用精簡映像（不含影片工具；`PI_VIDEO_TOOLS=true` 可打開）；備份不再包含語音模型、快取等可重新下載的資料（還原同時接受新的 `.tar.gz` 與舊的 `.tar`）；語音聽寫關閉時可用 `scripts/prune-speech-models.sh` 清掉舊的語音模型檔。
 
 
 需要 rootless Podman ≥ 4.9（Quadlet keep-id；已在 Ubuntu 24.04 的 4.9.3 測試），以擁有這些容器的帳號執行。不要用 `sudo`。
@@ -77,11 +77,11 @@ cd Woow_podman_pi_agent_package
 | `--no-start` | 安裝 unit 並 `daemon-reload`，但不啟動也不重啟 |
 | `--dry-run` | 只計算、驗證並報告會變更什麼，不動任何東西 |
 
-Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r15`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
+Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r16`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
 
-推送與 quadlet 映像 tag 相同的 git tag（例如 `0.12.0-r15`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
+推送與 quadlet 映像 tag 相同的 git tag（例如 `0.12.0-r16`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
 
-全新 volume 首次啟動時，背景會下載約 720MB 影片工具。**UI 全程可用。**
+0.12.0-r16 起新安裝預設使用**精簡映像**（不含影片工具）。要打開影片工具：在 `~/.config/pi-agent/pi-agent.env` 設 `PI_VIDEO_TOOLS=true` 再執行一次 `./scripts/install.sh`（或在 Cockpit 設定頁打開「影片工具」），會建完整映像並重新啟動 pi-web，首次啟動時在背景下載約 720MB 影片工具到資料卷。**UI 全程可用。** r16 以前安裝的主機沿用 env 檔裡原本的值（舊範例是 `true`），升級不會拿掉它的影片工具。
 
 ### 設定
 
@@ -91,7 +91,7 @@ Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.12.0-r15`），釘�
 |---|---|---|
 | `PI_TZ` | `Asia/Taipei` | 容器時區（`Environment=TZ=`） |
 | `PI_LOG_LEVEL` | `info` | pi-web 的記錄等級，渲染成 `Environment=LOG_LEVEL=`：`error`、`warn`、`info`、`debug`（同 HA 外掛的 `log_level`、PaaS 的 `logLevel`）。舊的 env 檔沒有這個鍵時維持 `info` |
-| `PI_VIDEO_TOOLS` | `true` | `false` 會建精簡映像（`--build-arg VIDEO_TOOLS=0`，約 700MB，沒有 ffmpeg / Chromium 函式庫 / CJK 字型 / rclone），tag 加上 `…-slim`，並設 `VIDEO_PIPELINE_ENABLED=false` |
+| `PI_VIDEO_TOOLS` | `false`（0.12.0-r16 起；沒有這個鍵也是 `false`） | `false` 會建精簡映像（`--build-arg VIDEO_TOOLS=0`，約 700MB，沒有 ffmpeg / Chromium 函式庫 / CJK 字型 / rclone），tag 加上 `…-slim`，並設 `VIDEO_PIPELINE_ENABLED=false`。`true` 建含影片工具的完整映像並設 `VIDEO_PIPELINE_ENABLED=true` |
 
 額外的環境變數（proxy 設定、provider baseURL 覆寫、Playwright 下載鏡像等）寫在 `~/.config/pi-agent/pi-agent-extra.env`，每行一個 `KEY=value`：pi-web 的 unit 以 `EnvironmentFile=` 讀它，改完 `systemctl --user restart pi-web` 就生效，不用重跑安裝程式。`install.sh` 會在檔案不存在時建立一個空的（權限 0600；檔案不存在時 Podman 無法啟動容器）。unit 自己用 `Environment=` 設定的變數優先，寫在這裡也不會生效。AI 供應商的金鑰請在 pi-web 的 Models 頁設定，不要放在這裡。
 
@@ -114,7 +114,7 @@ Unit 裡所有跟帳號有關的路徑都用 systemd specifier：`%h` 是家目�
 
 安裝程式在啟動、健康檢查及基本功能測試通過後才更新 Cockpit 的來源目錄。使用 `--no-start` 時，會在 systemd 重新載入成功後記錄來源，尚未驗證服務健康。升級失敗會嘗試還原單元、安裝清單、待重啟紀錄、目錄指標及提交記錄。升級前與回復重啟前都會核對原先執行中的映像 ID，回復後再次核對實際執行的映像。若無法確認，請保留現場並人工檢查。除了下面第一次共用 Runtime 遷移以外，資料卷不會自動還原。重試前請核對現役服務與備份，回復若失敗須人工處理。
 
-從 0.12.0-r14 升級（共用 Runtime 同為 0.1.6）只是換映像：不做冷備份、不遷移，預設的熱備份照常執行。要退回時，在 r14 映像還在時，從保留的 r14 目錄執行 `./scripts/install.sh`：r14 會沿用同一個資料卷，期間寫入的內容都在。CI 會在真實的 rootless Podman 主機上測這兩條路（`upgrade-host` 的 `r14-to-candidate`）。
+從 0.12.0-r15 或 r14 升級（共用 Runtime 同為 0.1.6）只是換映像：不做冷備份、不遷移，預設的熱備份照常執行（新的 `.tar.gz` 格式，見[備份與還原](#備份與還原)）。要退回時，在舊映像還在時，從保留的舊目錄執行 `./scripts/install.sh`：它會沿用同一個資料卷，期間寫入的內容都在。CI 會在真實的 rootless Podman 主機上測這兩條路（`upgrade-host` 的 `r15-to-candidate`、`r14-to-candidate`），也測從新的 `.tar.gz` 和舊版 `.tar` 還原。
 
 #### 第一次升級到共用 Runtime（0.12.0-r13 或更舊 → r14 或更新）
 
@@ -154,12 +154,38 @@ cd <保留的 r13 目錄> && ./scripts/install.sh
 ### 備份與還原
 
 ```bash
-./scripts/backup.sh                 # 冷備份：匯出時停掉 pi-web，完成後再啟動
-./scripts/backup.sh --hot           # 不停機；匯出期間寫入的 session 可能不完整
-./scripts/restore.sh ~/backups/pi-agent/pi-agent-data-<ts>.tar
+./scripts/backup.sh                 # 冷備份：備份時停掉 pi-web，完成後再啟動
+./scripts/backup.sh --hot           # 不停機；備份期間寫入的 session 可能不完整
+./scripts/backup.sh --full          # 全部內容，同舊版 `podman volume export` 的 .tar
+./scripts/restore.sh ~/backups/pi-agent/pi-agent-data-<ts>.tar.gz   # 舊的 .tar 也可以
 ```
 
-備份放在 `~/backups/pi-agent/`，檔案 0600、目錄 0700，每個檔都附 `.sha256`。**備份裡有 `models.json`，也就是供應商 API 金鑰。** `restore.sh` 會驗 checksum、要求確認、先匯出目前內容，然後才替換 volume 並跑 smoke 測試。
+備份放在 `~/backups/pi-agent/`，檔案 0600、目錄 0700，每個檔都附 `.sha256`。**備份裡有 `models.json` 與 AI 帳號登入，也就是供應商金鑰。** 0.12.0-r16 起資料備份改成 `.tar.gz`，不含缺少時會自動重新下載或重建的資料（`scripts/common.sh` 的 `PI_BACKUP_EXCLUDES`，與 Home Assistant 外掛備份排除的項目相同）：
+
+| 不備份 | 為什麼可以不備份 |
+|---|---|
+| `pi-paseo/daemon/models/local-speech`（以及 `home/.pi/agent/…`、`home/.paseo/…` 底下同名資料夾） | Paseo 語音聽寫模型（約 630 MB）；打開語音聽寫時會重新下載 |
+| `home/.codex/tmp`、`home/.codex/packages` | Codex 每次啟動重建的連結、Codex 自己安裝的 app-server |
+| `home/.cache`、`home/*/node_modules`、`omnigent-plugin/uv-cache` | 套件快取 |
+| `venv`、`playwright-cache` | 影片工具（約 720 MB）；完整映像下次啟動會重新安裝 |
+| `projects/*/clips`、`projects/*/segments` | 影片中間檔 |
+| `sessions/*.jsonl.tmp`、`sessions/*/*.jsonl.tmp` | 寫到一半的 session 檔 |
+| `ai-accounts/.login-*` | 進行中的 AI 帳號登入（下次啟動會清掉） |
+
+其他內容都保留，包含 Paseo 常駐程式的身分（`server-id`、`daemon-keypair.json`），數字擁有者與權限照舊（0600 的檔案還原後仍是 0600）。`upgrade.sh`（熱備份、共用 Runtime 遷移的停機備份）、`rollback-runtime.sh` 與 `restore.sh` 自己的安全備份都用這個格式；`uninstall.sh --purge` 仍做完整匯出。
+
+`restore.sh` 依檔案內容判斷格式：新的 `.tar.gz`，或 0.12.0-r15 以前（以及 `--full`）的 `.tar`。它會驗 checksum、要求確認、先備份目前內容，然後才替換 volume 並跑 smoke 測試；其他檔案在動到 volume 之前就拒絕。
+
+#### 清掉舊的語音模型檔
+
+Agent Connect 0.1.28 以前（0.12.0-r14 以前）第一次啟動時會讓 Paseo 下載語音聽寫模型（約 630 MB）。r15 起語音聽寫預設關閉，但已下載的檔案還在。不會自動刪除；想要回收空間時：
+
+```bash
+./scripts/prune-speech-models.sh        # 只顯示會刪什麼、多大
+./scripts/prune-speech-models.sh --yes  # 刪除 pi-paseo/daemon/models/local-speech
+```
+
+只有在 Paseo 的 `config.json` 寫著 `features.dictation.enabled: false`、而且 `pi-agent-extra.env` 沒有設 `PASEO_DICTATION_ENABLED` 時才會動作；否則什麼都不改（結束碼 3）。之後打開語音聽寫會重新下載模型。
 
 ### 移除
 
@@ -180,7 +206,7 @@ cd Woow_podman_pi_agent_package && git pull
 ./scripts/install.sh                # 接管舊 unit、保留副本、pi-web 重啟一次
 ```
 
-舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.12.0-r15`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
+舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.12.0-r16`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
 
 ---
 
@@ -217,10 +243,11 @@ scripts/
   install.sh               建映像、渲染、安裝、有變才重啟、smoke
   upgrade.sh               備份、建置、切換、smoke、自動回滾
   rollback-runtime.sh      退回 r13 前移除共用 Runtime 寫入的內容
-  backup.sh restore.sh     pi-agent-data 匯出 / 匯入
+  backup.sh restore.sh     pi-agent-data 備份（不含可重新下載資料的 .tar.gz）/ 還原（也接受舊 .tar）
+  prune-speech-models.sh   語音聽寫關閉時，自行選擇清掉舊的語音模型檔
   uninstall.sh             移除，除非 --purge 否則保留 volume
   render-args.sh           由 env 檔計算出的值（與 tests/dryrun.sh 共用）
-  common.sh                接手舊版 install.sh 留下的 helper unit；備份空間檢查
+  common.sh                接手舊版 install.sh 留下的 helper unit；備份空間檢查；備份格式與排除清單
   reset-video-tools.sh     重設影片工具一次（設定頁的維護動作）
   settings.py              Cockpit 設定頁的入口（只呼叫 lib/woow_app_settings.py）
   lib/quadlet-lib.sh       vendored 的 WOOWTECH Quadlet 函式庫（不要修改；CI 會檢查雜湊）

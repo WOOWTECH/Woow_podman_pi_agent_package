@@ -220,7 +220,11 @@ unit.
 
 ## 9. The slim image (VIDEO_TOOLS=0)
 
-Set `PI_VIDEO_TOOLS=false` in `~/.config/pi-agent/pi-agent.env` and run
+Since 0.12.0-r16 this is the default for a new install (the example env file
+says `PI_VIDEO_TOOLS=false`); set `PI_VIDEO_TOOLS=true` and run
+`scripts/install.sh` again to build the full image with the video tools. An
+env file from an earlier install keeps its own value. To switch an existing
+host to slim, set `PI_VIDEO_TOOLS=false` in `~/.config/pi-agent/pi-agent.env` and run
 `scripts/install.sh`. It builds the base with `--build-arg VIDEO_TOOLS=0`, tags
 both images `…-slim`, and renders `VIDEO_PIPELINE_ENABLED=false` into the
 unit, so the image and the unit can no longer disagree.

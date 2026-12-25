@@ -184,7 +184,7 @@ ql_lock "$APP"
 # ---- 2. per-host settings (D2: values come from the env file, never from the repo) --------
 ql_env_ensure "$ENV_EXAMPLE" "$ENV_FILE"
 if [[ $QL_ENV_CREATED == 1 ]]; then
-  ql_info "its defaults (PI_TZ=Asia/Taipei, PI_LOG_LEVEL=info, PI_VIDEO_TOOLS=true) suit any host, so installing now; edit it and re-run to change them"
+  ql_info "its defaults (PI_TZ=Asia/Taipei, PI_LOG_LEVEL=info, PI_VIDEO_TOOLS=false: the slim image without video tools) suit any host, so installing now; edit it and re-run to change them (PI_VIDEO_TOOLS=true for the video tools)"
 fi
 if dry && [[ ! -f $ENV_FILE ]]; then render_units "$ENV_EXAMPLE"; else render_units "$ENV_FILE"; fi
 # pi-web.container reads extra variables from this file (EnvironmentFile=); podman refuses

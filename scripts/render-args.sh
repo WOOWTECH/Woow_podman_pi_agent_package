@@ -9,7 +9,9 @@ render_args() {
   # An env file from before PI_LOG_LEVEL existed keeps the level the unit always had.
   level=$(ql_env_get PI_LOG_LEVEL info)
   ql_assert_match PI_LOG_LEVEL "$level" 'error|warn|info|debug'
-  tools=$(ql_env_get PI_VIDEO_TOOLS true)
+  # Missing = the slim image (the default since 0.12.0-r16). Every env file written by
+  # install.sh carries the key, so an existing host keeps the variant it chose.
+  tools=$(ql_env_get PI_VIDEO_TOOLS false)
   # shellcheck disable=SC2034 # RENDER_ARGS is read by the caller
   case $tools in
     true) RENDER_ARGS=(PI_LOG_LEVEL="$level" PI_IMAGE_VARIANT= PI_VIDEO_PIPELINE_ENABLED=true) ;;

@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
-# tests/upgrade-host.sh <old-checkout> [r14|r13]: the real upgrade path on a disposable host (CI:
+# tests/upgrade-host.sh <old-checkout> [r15|r14|r13]: the real upgrade path on a disposable host (CI:
 # .github/workflows/upgrade-host.yml, ubuntu-24.04-arm, rootless Podman 4.9 + systemd --user
 # with linger). Never run it on a host that serves anything: it installs, upgrades, rolls
 # back and finally uninstalls pi-web and its volume for the current account. The target is
 # the image this checkout's quadlet/pi-web.container pins.
 #
-# r14 (default; the previous release, same shared Runtime 0.1.6):
-#   1. install 0.12.0-r14 with its own scripts/install.sh (the published arm64 image, pulled
-#      by digest and tagged as the local build), write synthetic provider/user data
+# r15 (default; the previous release) and r14 (same shared Runtime 0.1.6):
+#   1. install 0.12.0-r15/r14 with its own scripts/install.sh (the published arm64 image,
+#      pulled by digest and tagged as the local build), write synthetic provider/user data
+#      and data a restore does not need (a speech model, Codex tmp/packages, caches, a
+#      sign-in in progress, ...), then a backup with the OLD scripts/backup.sh (the .tar of
+#      `podman volume export`)
 #   2. scripts/upgrade.sh to this checkout: a plain image switch (no stopped-volume backup,
-#      no Runtime migration), every write kept, legacy MCP through the bridge, wrappers,
-#      Agent Connect (running since the r14 install) back on this checkout's runtime revision
-#      with the daemon identity and credentials recorded on r14, then a page stop/start
-#   3. writes on the candidate, then r14's own scripts/install.sh: r14 serves the volume
-#      with every write, the Runtime entries intact, Agent Connect on r14's revision again
+#      no Runtime migration), its hot backup in the 0.12.0-r16 .tar.gz format without the
+#      regenerable data (sizes logged next to the old .tar), every write kept, legacy MCP
+#      through the bridge, wrappers, Agent Connect (running since the old install) back on
+#      this checkout's runtime revision with the daemon identity and credentials recorded
+#      on the old side, then a page stop/start
+#   2b. this checkout's scripts/restore.sh from the new .tar.gz and from the old .tar: data,
+#      logins and the 0600 daemon identity come back, Agent Connect runs with the recorded
+#      identity; the regenerable data is absent after the new format and present after the
+#      old one, where scripts/prune-speech-models.sh then removes the leftover model
+#   3. writes on the candidate, then the old side's own scripts/install.sh: it serves the
+#      volume with every write, the Runtime entries intact, Agent Connect on its revision
 #   4. scripts/upgrade.sh with PI_INSTALL_TEST_AFTER_START failing after the candidate
-#      served: the previous units come back and r14 restarts on the same volume
+#      served: the previous units come back and the old side restarts on the same volume
 #
 # r13 (the legacy first-Runtime migration, an r13 volume upgraded straight to this version):
 #   1. install 0.12.0-r13 with its own scripts/install.sh (the published arm64 image,
@@ -34,16 +43,19 @@
 #      names the entry, both exports and the manual start command, which works
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [r14|r13]}" && pwd -P)
-from=${2:-r14}
+old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [r15|r14|r13]}" && pwd -P)
+from=${2:-r15}
 case $from in
+  r15) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:b9cc5a592e6e37f77c7a1055d3ed93b93556297b8da52f2542d51ff83e60f6f9 ;;
   r14) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:292dc4fcf358e1e6ccb1e468e4367bf0db0d39738ea3f7cfac1f443f0813529c ;;
   r13) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396 ;;
-  *) echo "usage: tests/upgrade-host.sh <old checkout> [r14|r13]" >&2; exit 2 ;;
+  *) echo "usage: tests/upgrade-host.sh <old checkout> [r15|r14|r13]" >&2; exit 2 ;;
 esac
 old_tag=localhost/woow-podman-pi-agent-host:0.12.0-$from
 grep -qxF "Image=$old_tag@@PI_IMAGE_VARIANT@@" "$old/quadlet/pi-web.container" || { echo "FAIL: $old is not the 0.12.0-$from checkout" >&2; exit 1; }
-# The candidate: the full image this checkout pins.
+# The candidate: the full image this checkout pins. The old side's env file says
+# PI_VIDEO_TOOLS=true (its example's default), so the upgrade keeps the full variant even
+# though a new install of this checkout gets the slim image.
 target_tag=$(sed -n 's/^Image=\(.*\)@@PI_IMAGE_VARIANT@@$/\1/p' "$REPO/quadlet/pi-web.container")
 [[ $target_tag == localhost/woow-podman-pi-agent-host:* && $target_tag != "$old_tag" ]] || { echo "FAIL: cannot read the candidate tag" >&2; exit 1; }
 STATE=$HOME/.local/state/woow-quadlet/pi-agent
@@ -67,7 +79,7 @@ healthy() {
 }
 verify_sums() {
   local dir=$1 tar
-  tar=$(find "$dir" -maxdepth 1 -name '*.tar' | head -n1)
+  tar=$(find "$dir" -maxdepth 1 \( -name '*.tar' -o -name '*.tar.gz' \) | head -n1)
   [[ -n $tar && -f $tar.sha256 ]] || fail "no export with checksum in $dir"
   (cd "$dir" && sha256sum --check --quiet -- "${tar##*/}.sha256") || fail "checksum of $tar"
   printf '%s\n' "$tar"
@@ -138,8 +150,44 @@ runtime_volume_ok() {
     assert.equal(fs.realpathSync(base+dir+"/probe/SKILL.md"),base+"skills/probe/SKILL.md");'
 }
 
-if [[ $from == r14 ]]; then
-  step "synthetic data on r14"
+# Data a restore does not need (scripts/common.sh PI_BACKUP_EXCLUDES), planted in the volume,
+# and the files whose bytes and modes every backup must keep.
+REGEN=(pi-paseo/daemon/models/local-speech/.downloads/sherpa-onnx-test.tar.bz2 home/.codex/tmp/arg0/codex-arg0test/marker
+  home/.codex/packages/standalone/marker home/.cache/upgrade-host/marker home/proj/node_modules/pkg/index.js
+  omnigent-plugin/uv-cache/marker ai-accounts/.login-TeSt01/.credentials.json sessions/upgrade-host.jsonl.tmp
+  projects/demo/clips/c1.mp4)
+KEPT=(pi-paseo/daemon/server-id pi-paseo/daemon/daemon-keypair.json home/.codex/auth.json
+  workspace/private.txt workspace/.agent-connect-host.json skills/probe/SKILL.md)
+plant_regenerable() {
+  podman exec -i pi-web node -e '
+    const fs=require("node:fs"),path=require("node:path"),base="/data/pi-agent/";
+    for(const f of process.argv.slice(1)){fs.mkdirSync(path.dirname(base+f),{recursive:true});fs.writeFileSync(base+f,f.endsWith(".bz2")?Buffer.alloc(4<<20,7):"regenerable "+f,{mode:0o600});}
+    fs.symlinkSync("/data/pi-agent/home/.codex/packages/standalone/releases/x","/data/pi-agent/home/.codex/packages/standalone/current");' "${REGEN[@]}"
+}
+# kept_state: mode and sha256 of every KEPT file, as the container sees them.
+kept_state() {
+  podman exec -i pi-web node -e '
+    const fs=require("node:fs"),crypto=require("node:crypto"),base="/data/pi-agent/";
+    for(const f of process.argv.slice(1)){const st=fs.statSync(base+f);console.log((st.mode&0o7777).toString(8),crypto.createHash("sha256").update(fs.readFileSync(base+f)).digest("hex"),f);}' "${KEPT[@]}"
+}
+# regen_present <yes|no> [file...]: every given file (default: REGEN) is (or is not) in the serving volume.
+regen_present() {
+  local want=$1
+  shift
+  (($#)) || set -- "${REGEN[@]}"
+  podman exec -i pi-web node -e '
+    const fs=require("node:fs"),want=process.argv[1]==="yes",base="/data/pi-agent/";
+    const wrong=process.argv.slice(2).filter(f=>fs.existsSync(base+f)!==want);
+    if(wrong.length){console.error((want?"missing: ":"still there: ")+wrong.join(" "));process.exit(1);}' "$want" "$@"
+}
+wait_healthy() {
+  local _
+  for _ in $(seq 1 120); do podman healthcheck run pi-web >/dev/null 2>&1 && return 0; sleep 5; done
+  fail "pi-web did not become healthy ($1)"
+}
+
+if [[ $from == r14 || $from == r15 ]]; then
+  step "synthetic data on $from"
   podman exec -i pi-web sh -c 'umask 077; cat >/data/pi-agent/legacy-echo.mjs' <"$REPO/tests/legacy/echo-mcp-server.mjs"
   in_pi '
     const fs=require("node:fs"), base="/data/pi-agent/";
@@ -158,10 +206,35 @@ if [[ $from == r14 ]]; then
   legacy_mcp_answers
   agent_connect old record
 
-  step "(a) scripts/upgrade.sh from r14 to this checkout: a plain image switch"
+  step "data a restore does not need, then a backup with $from's own scripts/backup.sh (old .tar format)"
+  plant_regenerable
+  regen_present yes
+  podman exec pi-web sh -c 'stat -c "%a %n" /data/pi-agent/pi-paseo/daemon/daemon-keypair.json /data/pi-agent/pi-paseo/daemon/server-id' | tee "$logs/identity-modes-$from.log"
+  kept_before=$(kept_state)
+  (cd "$old" && bash scripts/backup.sh --dest "$work/old-backup") >"$logs/1b-backup-$from.log" 2>&1 || { tail -n 40 "$logs/1b-backup-$from.log"; fail "$from backup.sh"; }
+  old_tar=$(verify_sums "$work/old-backup")
+  [[ $old_tar == *.tar ]] || fail "$from backup.sh did not write a .tar: $old_tar"
+  wait_healthy "after $from backup.sh"
+  healthy "$from-after-backup"
+  [[ $(kept_state) == "$kept_before" ]] || fail "$from backup.sh changed a kept file"
+
+  step "(a) scripts/upgrade.sh from $from to this checkout: a plain image switch"
   prev_id=$(running_id)
   bash "$REPO/scripts/upgrade.sh" >"$logs/2-upgrade-success.log" 2>&1 || { tail -n 120 "$logs/2-upgrade-success.log"; fail "upgrade (success path)"; }
-  ! grep -q 'first shared Runtime migration' "$logs/2-upgrade-success.log" || fail "r14 -> candidate took the first-migration path"
+  ! grep -q 'first shared Runtime migration' "$logs/2-upgrade-success.log" || fail "$from -> candidate took the first-migration path"
+  # The hot backup upgrade.sh took first, in the new format.
+  new_tgz=$(find "$HOME/backups/pi-agent" -maxdepth 1 -name 'pi-agent-data-*.tar.gz' -printf '%T@ %p\n' | sort -n | tail -n1 | cut -d' ' -f2-)
+  [[ -n $new_tgz && -f $new_tgz.sha256 ]] || fail "upgrade.sh took no .tar.gz backup"
+  (cd "$(dirname "$new_tgz")" && sha256sum --check --quiet -- "${new_tgz##*/}.sha256") || fail "checksum of $new_tgz"
+  [[ $(stat -c %a "$new_tgz") == 600 ]] || fail "$new_tgz is not 0600"
+  members=$(tar -tzf "$new_tgz" | sed 's#^\./##; s#/$##')
+  for f in "${REGEN[@]}" home/.codex/packages/standalone/current; do ! grep -qxF -- "$f" <<<"$members" || fail "the new backup holds regenerable $f"; done
+  for f in "${KEPT[@]}"; do grep -qxF -- "$f" <<<"$members" || fail "the new backup lacks $f"; done
+  tar -tvzf "$new_tgz" ./pi-paseo/daemon/daemon-keypair.json | grep -q '^-rw-------' || fail "the daemon key pair is not 0600 in the new backup"
+  old_members=$(tar -tf "$old_tar" | sed 's#^\./##; s#/$##')
+  for f in "${REGEN[@]}" "${KEPT[@]}"; do grep -qxF -- "$f" <<<"$old_members" || fail "the old .tar lacks $f"; done
+  printf 'backup size: %s backup.sh .tar (podman volume export) %s B, %s entries; this checkout upgrade.sh .tar.gz %s B, %s entries\n' \
+    "$from" "$(stat -c %s "$old_tar")" "$(wc -l <<<"$old_members")" "$(stat -c %s "$new_tgz")" "$(wc -l <<<"$members")" | tee "$logs/backup-sizes-$from.log"
   rb=$(newest 'upgrade-*')
   [[ ! -e $rb/before-runtime && ! -e $rb/after-runtime ]] || fail "a plain image switch exported the volume into $rb"
   target_id=$(podman image inspect --format '{{.Id}}' "$target_tag")
@@ -172,7 +245,44 @@ if [[ $from == r14 ]]; then
   wrappers_work upgraded
   agent_connect new restart
 
-  step "writes on the candidate, then r14's own install.sh"
+  step "(a2) this checkout's restore.sh from the new .tar.gz: data, logins and identity back, regenerable data absent"
+  in_pi 'require("node:fs").writeFileSync("/data/pi-agent/workspace/after-backup.txt","written after the backup")'
+  bash "$REPO/scripts/restore.sh" --yes "$new_tgz" >"$logs/2b-restore-new.log" 2>&1 || { tail -n 60 "$logs/2b-restore-new.log"; fail "restore of the new .tar.gz"; }
+  grep -q 'backup.sh archive (.tar.gz' "$logs/2b-restore-new.log" || fail "restore.sh did not recognise the new format"
+  healthy restored-new
+  [[ $(kept_state) == "$kept_before" ]] || { diff <(echo "$kept_before") <(kept_state) || true; fail "kept files or modes differ after restoring the .tar.gz"; }
+  regen_present no || fail "regenerable data came back from the .tar.gz"
+  in_pi 'if(require("node:fs").existsSync("/data/pi-agent/workspace/after-backup.txt")) process.exit(1)' || fail "a write after the backup survived the restore"
+  safety=$(find "$HOME/backups/pi-agent/pre-restore" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %p\n' | sort -n | tail -n1 | cut -d' ' -f2-)
+  tar -tzf "$safety" | grep -qx './workspace/after-backup.txt' || fail "the pre-restore safety backup lacks the later write"
+  runtime_volume_ok
+  legacy_mcp_answers
+  agent_connect new check
+
+  step "(a3) this checkout's restore.sh from $from's old .tar, then prune-speech-models.sh"
+  bash "$REPO/scripts/restore.sh" --yes --no-safety-backup "$old_tar" >"$logs/2c-restore-old.log" 2>&1 || { tail -n 60 "$logs/2c-restore-old.log"; fail "restore of the old .tar"; }
+  grep -q 'podman volume export (.tar)' "$logs/2c-restore-old.log" || fail "restore.sh did not recognise the old format"
+  healthy restored-old
+  [[ $(kept_state) == "$kept_before" ]] || { diff <(echo "$kept_before") <(kept_state) || true; fail "kept files or modes differ after restoring the old .tar"; }
+  # Pi Web sweeps a left-over sign-in folder (ai-accounts/.login-*) at every start, so after a full
+  # restore it is gone again by the time pi-web serves; the old .tar holds it (checked above).
+  restored_regen=()
+  for f in "${REGEN[@]}"; do [[ $f == ai-accounts/.login-* ]] || restored_regen+=("$f"); done
+  regen_present yes "${restored_regen[@]}" || fail "the old .tar restore lost files"
+  runtime_volume_ok
+  legacy_mcp_answers
+  agent_connect new check
+  # Agent Connect has written dictation off into Paseo's config.json; the model left from the old side is unused.
+  bash "$REPO/scripts/prune-speech-models.sh" >"$logs/2d-prune-report.log" 2>&1 || { cat "$logs/2d-prune-report.log"; fail "prune-speech-models.sh report"; }
+  grep -q 'dictation is off' "$logs/2d-prune-report.log" || { cat "$logs/2d-prune-report.log"; fail "prune report"; }
+  in_pi 'require("node:fs").statSync("/data/pi-agent/'"${REGEN[0]}"'")' || fail "the report alone removed the model"
+  bash "$REPO/scripts/prune-speech-models.sh" --yes >"$logs/2d-prune.log" 2>&1 || { cat "$logs/2d-prune.log"; fail "prune-speech-models.sh --yes"; }
+  cat "$logs/2d-prune.log"
+  in_pi 'if(require("node:fs").existsSync("/data/pi-agent/pi-paseo/daemon/models/local-speech")) process.exit(1)' || fail "the model folder is still there"
+  [[ $(kept_state) == "$kept_before" ]] || fail "prune-speech-models.sh changed a kept file"
+  agent_connect new restart
+
+  step "writes on the candidate, then $from's own install.sh"
   in_pi '
     const fs=require("node:fs"),base="/data/pi-agent/";
     const claude=JSON.parse(fs.readFileSync(base+"home/.claude.json","utf8"));
@@ -188,9 +298,9 @@ if [[ $from == r14 ]]; then
     }
     fs.writeFileSync(base+"workspace/after.txt","written on the candidate");'
   podman exec pi-web node /usr/local/bin/pi-agent-share-state.mjs
-  (cd "$old" && bash scripts/install.sh) >"$logs/3-install-r14-again.log" 2>&1 || { tail -n 80 "$logs/3-install-r14-again.log"; fail "r14 install after the upgrade"; }
-  [[ $(running_id) == "$prev_id" ]] || fail "r14 does not run the original image after going back"
-  healthy back-on-r14
+  (cd "$old" && bash scripts/install.sh) >"$logs/3-install-$from-again.log" 2>&1 || { tail -n 80 "$logs/3-install-$from-again.log"; fail "$from install after the upgrade"; }
+  [[ $(running_id) == "$prev_id" ]] || fail "$from does not run the original image after going back"
+  healthy "back-on-$from"
   runtime_volume_ok
   in_pi '
     const assert=require("node:assert/strict"),fs=require("node:fs"),base="/data/pi-agent/";
@@ -206,10 +316,10 @@ if [[ $from == r14 ]]; then
     assert.ok(!fs.existsSync(base+"skills/private-after"),"private-after is not shared");
     assert.equal(read("workspace/after.txt"),"written on the candidate");'
   legacy_mcp_answers
-  wrappers_work back-on-r14
+  wrappers_work "back-on-$from"
   agent_connect old check
 
-  step "(b) scripts/upgrade.sh with a candidate that fails after serving: r14 restarts on the same volume"
+  step "(b) scripts/upgrade.sh with a candidate that fails after serving: $from restarts on the same volume"
   prev_id=$(running_id)
   cat >"$work/fail-hook.sh" <<'SH'
 #!/usr/bin/env bash
@@ -229,7 +339,7 @@ SH
   grep -q 'test hook: candidate written to' "$logs/4-upgrade-failure.log" || fail "the failure hook did not run on the candidate"
   rb=$(newest 'upgrade-*')
   [[ ! -e $rb/before-runtime && ! -e $rb/after-runtime ]] || fail "a failed plain switch restored or exported the volume"
-  [[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the r14 image ID after recovery"
+  [[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the $from image ID after recovery"
   healthy recovered
   runtime_volume_ok
   agent_connect old check
@@ -239,7 +349,7 @@ SH
 
   step "cleanup"
   bash "$REPO/scripts/uninstall.sh" --purge --yes >"$logs/6-uninstall.log" 2>&1 || { tail -n 40 "$logs/6-uninstall.log"; fail "uninstall"; }
-  echo "upgrade-host (r14): plain upgrade, going back to r14 with every write, and failure recovery on the same volume passed"
+  echo "upgrade-host ($from): plain upgrade with a .tar.gz backup, restore of the new .tar.gz and the old .tar with identity and logins, prune-speech-models, going back to $from with every write, and failure recovery on the same volume passed"
   exit 0
 fi
 

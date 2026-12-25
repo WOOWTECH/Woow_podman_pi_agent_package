@@ -26,3 +26,6 @@ jobs:
 
       - name: Checkout publication and upgrade rollback (isolated host commands)
         run: bash tests/package-dir.sh
+
+      - name: Backup format without regenerable data, restore of .tar.gz and old .tar, prune-speech-models (shims)
+        run: bash tests/backup-format.sh

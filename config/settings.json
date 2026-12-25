@@ -73,10 +73,10 @@
     {
       "key": "video_tools",
       "label": "影片工具（完整版映像）",
-      "description": "開啟：使用含 ffmpeg、Playwright-Chromium、中日韓字型與 rclone 的完整映像。關閉：改用精簡映像，影片功能停用。Podman 版專屬；儲存後會在本機建置對應的映像（建置期間 pi-web 照常運作），完成後重新啟動 pi-web。",
+      "description": "預設關閉（精簡映像，0.12.0-r16 起新安裝的預設）。開啟：使用含 ffmpeg、Playwright-Chromium、中日韓字型與 rclone 的完整映像，第一次啟動會再下載約 720 MB 影片工具到資料卷。關閉：改用精簡映像，影片功能停用。Podman 版專屬；儲存後會在本機建置對應的映像（建置期間 pi-web 照常運作），完成後重新啟動 pi-web。",
       "type": "boolean",
       "group": "advanced",
-      "default": true,
+      "default": false,
       "apply": "install",
       "env": "PI_VIDEO_TOOLS",
       "confirm_change": "會在本機建置另一個 pi-web 映像（第一次約 5–20 分鐘，需要網路；建置期間 pi-web 照常運作），完成後重新啟動 pi-web。關閉時影片功能停用。"
@@ -93,7 +93,7 @@
       "available_when": {
         "env": "PI_VIDEO_TOOLS",
         "in": ["true"],
-        "default": "true",
+        "default": "false",
         "note": "精簡映像（影片工具關閉）沒有影片工具可以重設。"
       }
     }
