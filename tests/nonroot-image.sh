@@ -100,7 +100,8 @@ podman restart --time 15 "$name" >/dev/null
 podman exec "$name" node /opt/image-tests/preview-image-probe.mjs
 stop
 # A writable manifest prepared successfully but subsequently made read-only
-# must make the real upstream launcher exit before spawning Next.
+# must make the real launcher (the pi-web wrapper, then upstream bin/pi-web.js
+# with the symlink rotation patch) exit before spawning Next.
 if podman run --rm --network none --userns keep-id --user "$owner_uid:$owner_gid" \
   --security-opt no-new-privileges --entrypoint /usr/bin/tini "$image" -- bash -c '
     node /usr/local/lib/pi-web/prepare-preview.mjs /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json /tmp/pi-web-preview /usr/local/lib/node_modules/@agegr/pi-web/.next/server/preview-props.image.json
@@ -110,5 +111,5 @@ if podman run --rm --network none --userns keep-id --user "$owner_uid:$owner_gid
   echo 'FAIL launcher accepted an unwritable preview manifest' >&2
   exit 1
 fi
-grep -q 'could not rotate pi-web' "$work/rotation-failure.log"
+grep -q 'Cannot start pi-web safely. .next/server/preview-props.json could not be replaced' "$work/rotation-failure.log"
 echo 'PASS actual legacy-root to keep-id startup/restart, unchanged original file ownership/modes/bytes, shipped backup export, restore import and ownership rollback.'

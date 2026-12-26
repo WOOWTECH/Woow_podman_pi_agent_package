@@ -51,7 +51,7 @@ try {
   assert.equal('webClient' in status, false); assert.equal(status.openUrl, 'https://app.paseo.sh/'); assert.equal(status.settings.target, 'paseo');
   assert.equal(status.settings.agentCollaboration, false, 'agent collaboration stays off unless someone turns it on');
   const sdk = JSON.parse(fs.readFileSync('/usr/local/lib/node_modules/@agegr/pi-web/package.json'));
-  assert.equal(sdk.version, '0.12.0');
+  assert.equal(sdk.version, '0.25.0');
   // Real released migration: old Agent Connect stored off in state.json while
   // host-registration still said enabled. Restore must carry off forward.
   const legacyDir = path.join(agentDir, 'pi-paseo'); fs.mkdirSync(legacyDir, { recursive: true });
@@ -63,5 +63,5 @@ try {
   assert.equal(JSON.parse(fs.readFileSync(path.join(legacyDir, 'state.json'))).installationId, 'offline-legacy-fixture');
   const settings = path.join(agentDir, 'settings.json'); fs.writeFileSync(settings, '{"packages":[]}');
   assert.equal(lifecycle.seed().seeded, false); assert.equal(await lifecycle.loadPlugin(), null);
-  console.log(`PASS offline HA image: Agent Connect ${pins.version}, Paseo CLI ${pins.paseoVersion} (${pins.runtimeRevision}), both native writers, no bundled web client, Pi Web 0.12 SDK, settings-only registration/removal.`, JSON.stringify(native));
+  console.log(`PASS offline HA image: Agent Connect ${pins.version}, Paseo CLI ${pins.paseoVersion} (${pins.runtimeRevision}), both native writers, no bundled web client, Pi Web 0.25 SDK, settings-only registration/removal.`, JSON.stringify(native));
 } finally { fs.rmSync(agentDir, { recursive: true, force: true }); }

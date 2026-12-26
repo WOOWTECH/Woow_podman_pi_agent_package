@@ -2,7 +2,7 @@
 
 [![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.9%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
-[![pi-web](https://img.shields.io/badge/pi--web-0.12.0-blue)](https://www.npmjs.com/package/@agegr/pi-web)
+[![pi-web](https://img.shields.io/badge/pi--web-0.25.0-blue)](https://www.npmjs.com/package/@agegr/pi-web)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **English** · [繁體中文](README_zh-TW.md)
@@ -14,7 +14,7 @@ of [`Woow_k3s_pi_agent_package`](https://github.com/WOOWTECH/Woow_k3s_pi_agent_p
 instead of a Kubernetes cluster.
 
 > **Read [Security posture](#security-posture) before you expose anything.**
-> Since pi-web 0.12.0 the UI contains a browser terminal. Whoever reaches
+> Since pi-web 0.9.0 the UI contains a browser terminal. Whoever reaches
 > `127.0.0.1:30141` gets a shell that is equivalent to the account running
 > the container, with that account's home directory mounted read-write.
 > This package ships **no authentication**: a same-host reverse proxy with
@@ -27,7 +27,7 @@ instead of a Kubernetes cluster.
 | | |
 |---|---|
 | **Loopback endpoint** | `http://127.0.0.1:30141` on the Podman host — unauthenticated, reverse-proxy-only |
-| **Agent** | `@earendil-works/pi-coding-agent` 1.0.0, imported as a library by pi-web 0.12.0 (no separate daemon) |
+| **Agent** | `@earendil-works/pi-coding-agent` 1.11.0, imported as a library by pi-web 0.25.0 (no separate daemon) |
 | **Browser terminal** | `/api/terminal` (node-pty, `SHELL=/bin/bash`) — a login shell inside the container |
 | **CLI** | `pi` on `PATH` inside the container — `podman exec -it pi-web pi` drives the TUI |
 | **Persistence** | one named volume, `pi-agent-data`, holding sessions, skills, config and `$HOME` |
@@ -55,7 +55,7 @@ What is **identical** on purpose: the `pi` launcher wrapper, the CJK path patch,
 ---
 
 ## Install
-**Image revision 0.12.0-r16** includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.29 and the Omnigent plugin 0.3.44 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on). New installs use the slim image (no video tools; `PI_VIDEO_TOOLS=true` turns them on), backups leave out speech models, caches and other data that is downloaded again (restore takes the new `.tar.gz` and the old `.tar`), and `scripts/prune-speech-models.sh` removes a speech model left over while dictation is off.
+**Image revision 0.25.0-r1** moves Pi Web from 0.12.0 to **0.25.0** (Next 16.5.1, Pi SDK 1.11.0), built from its pinned source commit with the patch set shared byte for byte with the PaaS image and the HA add-on: the Omnigent, Agent Connect and AI 帳號 Settings tabs are now a source patch, the preview secrets are rotated at every start through the links into the private runtime directory, and `pi-web update` (new in 0.25) is refused inside the container because it would install an unpatched Pi Web from npm; the "newer version available" notice is off (`PI_WEB_SKIP_VERSION_CHECK=1`). The plugins stay at Agent Connect 0.1.29 and Omnigent 0.3.44. The image also includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.29 and the Omnigent plugin 0.3.44 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on). New installs use the slim image (no video tools; `PI_VIDEO_TOOLS=true` turns them on), backups leave out speech models, caches and other data that is downloaded again (restore takes the new `.tar.gz` and the old `.tar`), and `scripts/prune-speech-models.sh` removes a speech model left over while dictation is off.
 
 
 Requires rootless Podman ≥ 4.9 (Quadlet keep-id; tested with 4.9.3 on Ubuntu 24.04),
@@ -99,13 +99,13 @@ causes downtime.
 | `--no-start` | install the units and `daemon-reload`, but start or restart nothing |
 | `--dry-run` | render, validate and report what would change; touch nothing |
 
-The tag is `<pi-web version>-r<package revision>` (today `0.12.0-r16`) and is
+The tag is `<pi-web version>-r<package revision>` (today `0.25.0-r1`) and is
 pinned in `quadlet/pi-web.container`; `Pull=never`, because `install.sh` uses
 the images built on the host itself.
 
 The arm64 host-control image is also published as
 `ghcr.io/woowtech/woow-podman-pi-agent-host` by `.github/workflows/publish.yml`
-when a git tag equal to the quadlet's image tag is pushed (e.g. `0.12.0-r16`):
+when a git tag equal to the quadlet's image tag is pushed (e.g. `0.25.0-r1`):
 `<tag>` is the full image and `<tag>-slim` the `PI_VIDEO_TOOLS=false` one. Each
 release's notes carry both arm64 manifest digests; pull by digest, not by tag.
 A published tag is never overwritten: change the image, bump `-rN`. The base
@@ -186,14 +186,17 @@ Apart from the first shared Runtime migration below, it does not restore the
 data volume. Check the service and backup before any retry. A failed recovery
 requires manual review.
 
-From 0.12.0-r15 or r14 (the same shared Runtime 0.1.6) the upgrade is a plain
-image switch: no stopped-volume backup and no migration; the default hot backup
-still runs (in the `.tar.gz` format, see [Backup and restore](#backup-and-restore)).
-To go back, run `./scripts/install.sh` from the kept old checkout while its image
-is present: it serves the same volume with everything written meanwhile. CI
-checks both paths on a real rootless Podman host (`upgrade-host`,
-`r15-to-candidate` and `r14-to-candidate`), including a restore of the new
-`.tar.gz` and of the old side's `.tar`.
+From 0.12.0-r16, r15 or r14 (the same shared Runtime 0.1.6) the upgrade is a plain
+image switch, Pi Web 0.12.0 to 0.25.0: no stopped-volume backup and no migration; the
+default hot backup still runs (in the `.tar.gz` format, see [Backup and restore](#backup-and-restore)).
+Conversations and settings stay readable by both versions (the session format is
+unchanged; Pi Web 0.25 adds `pi-web-run/` and a few settings keys that 0.12 ignores).
+To go back, run `./scripts/install.sh` from the kept old checkout (for example
+`git worktree add ../pi-agent-r16 0.12.0-r16`) while its image is present: it serves
+the same volume with everything written meanwhile. CI checks both paths on a real
+rootless Podman host (`upgrade-host`, `r16-to-candidate` with the slim image and
+`r15-to-candidate` with the full one), including a restore of the new `.tar.gz` and
+of the old side's `.tar`.
 
 #### First upgrade to the shared Runtime (0.12.0-r13 or earlier → r14 or later)
 
@@ -351,7 +354,7 @@ cd Woow_podman_pi_agent_package && git pull
 
 The old files are copied to `~/.local/state/woow-quadlet/pi-agent/` (`replaced/`,
 `adopted/`) before they are overwritten. Mounts, environment, network, volume
-and port stay the same; only the image tag changes (`:latest` → `:0.12.0-r16`)
+and port stay the same; only the image tag changes (`:latest` → `:0.25.0-r1`)
 and the auto-update label goes. To roll back, copy the old files back and run
 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`;
 the old `:latest` image is still there.
@@ -383,7 +386,7 @@ and rotating it does not mean editing a unit file and restarting.
 ## Layout
 
 ```
-Containerfile              debian:bookworm-slim + Node 22 + pi-web 0.12.0, multi-stage node-pty build
+Containerfile              debian:bookworm-slim + Node 22 + pi-web 0.25.0 (from source), multi-stage node-pty build
 Containerfile.host-control host-control layer (podman + systemd clients) on the local base
 config/pi-agent.env.example   per-host settings, installed to ~/.config/pi-agent/pi-agent.env
 config/settings.json       fields and maintenance actions of the Cockpit settings page (protocol v2)
@@ -396,7 +399,10 @@ systemd/
   pi-web-health.service    oneshot: podman healthcheck run pi-web
   pi-web-health.timer      every 30s (needed where podman's own health timer never registers)
 patches/
-  fix-unicode-space-paths.mjs   the CJK path fix, asserts every hunk
+  pi-web-source/           Pi Web 0.25.0 source patches and build-pins.json (shared with PaaS and HA)
+  pi-web-wrapper.sh        /usr/local/bin/pi-web: refuses `pi-web update`, no version notice
+  fix-extension-cache-per-cwd.mjs   extension cache per working folder (SDK 1.11)
+  fix-unicode-space-paths.mjs   the CJK path fix (upstream fixed in SDK 1.11; fails on unknown shapes)
 rootfs/usr/local/bin/      pi launcher, runtime environment, entrypoint, video bootstrap
 scripts/
   install.sh               build images, render, install, restart on change, smoke

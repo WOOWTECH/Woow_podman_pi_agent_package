@@ -242,7 +242,7 @@ Upstream `normalizeToolPath` folds U+00A0, U+2000–200A, U+202F, U+205F and **U
 - a write to `台灣　報告.txt` (ideographic space) lands at `台灣 報告.txt` while reporting success;
 - two files differing only by space type **cross-read** — you ask for one and get the other's contents.
 
-For a zh-TW deployment this is data loss with a success message. `patches/fix-unicode-space-paths.mjs` handles both upstream shapes and asserts every hunk, so an upstream version bump fails the build instead of quietly dropping the fix. `tests/acceptance.sh` section 4 re-verifies it at runtime, because a patch that applied at build time and a patch that is live in the running image are not the same claim.
+For a zh-TW deployment this is data loss with a success message. `patches/fix-unicode-space-paths.mjs` handles every upstream shape it knows and fails on any other, so an upstream version bump fails the build instead of quietly dropping the fix. Pi SDK 1.11 (Pi Web 0.25.0) fixed this upstream: the patch reports "upstream already fixed" and changes nothing, and the build runs `patches/tests/pi-sdk-cjk-paths.mjs` on the real SDK. `tests/acceptance.sh` section 4 re-verifies it at runtime, because a patch that applied at build time and a patch that is live in the running image are not the same claim.
 
 ### The venv predicate
 

@@ -9,7 +9,7 @@
 # localhost/woow-podman-pi-agent:<tag> (the tag comes from quadlet/pi-web.container),
 # then builds Containerfile.host-control on top of it:
 #
-#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.12.0-r16 -f Containerfile .
+#   podman build --format=docker -t localhost/woow-podman-pi-agent:0.25.0-r1 -f Containerfile .
 #
 # Never tag a local build with a ghcr.io/... name: only the host-control image is
 # published (by .github/workflows/publish.yml, as ghcr.io/woowtech/
@@ -113,66 +113,75 @@ RUN apt-get update \
 #     — but it is the first thing to suspect if a future proxy change breaks.
 #   - PI_WEB_PASSWORD now enables built-in Basic Auth (username "pi").
 #     Unused in this deployment; nginx and the network boundary are the control.
-# Preview-mode secrets (the x-prerender-revalidate proxy bypass): pi-web rotates them at every launch, but upstream only
-# rewrites .next/prerender-manifest.json. The Next 16.4.x pinned below reads them from .next/server/preview-props.json
-# instead, so that file is relocated into the private runtime directory and rotated with the same values
-# (patches/patch-preview-rotation.mjs). The build fails if the file is absent, rather than ship an unrotated ID.
-ARG PI_WEB_VERSION=0.12.0
-ARG PI_WEB_SOURCE_COMMIT=894e1a28dbeeb7b457c7712e495d975fe9927b89
+# Pi Web 0.25.0 is built from its pinned source commit with three source patches, applied in the order
+# patches/pi-web-source/build-pins.json lists them, each checked against its sha256 first. The patch set is
+# shared byte for byte with the PaaS k3s image and the HA add-on:
+#   pi-web-0.25.0-deps.patch                     dependency overrides (lock = Native 0.3.50) and the build ID
+#   pi-web-0.25.0-preview-symlink-rotation.patch the launcher rotates the preview-mode secrets (the
+#       x-prerender-revalidate proxy bypass) in .next/prerender-manifest.json and .next/server/preview-props.json
+#       on every start. Both are links into the private /tmp/pi-web-preview (prepared by pi-web-start.sh), and
+#       .next stays root-owned, so it writes through the links; upstream's own rotation would put its temp file
+#       in .next and refuse to start. The build fails if either file is absent, rather than ship an unrotated ID.
+#   pi-web-0.25.0-settings-tabs.patch            Settings -> Omnigent, Agent Connect and AI 帳號 tabs
+# /opt/piweb/bin/pi-web is patches/pi-web-wrapper.sh, not upstream's bin link: `pi-web update` (new in 0.25)
+# would fetch an unpatched Pi Web from npm, so it is refused, and PI_WEB_SKIP_VERSION_CHECK=1 is the default.
+ARG PI_WEB_VERSION=0.25.0
+ARG PI_WEB_SOURCE_COMMIT=167d493f94a52682f70fe63bbc918cd8792886b7
 COPY patches/pi-web-source/ /opt/pi-web-source/
 COPY patches/ /opt/patches/
 RUN set -euo pipefail; \
     ROOT=/opt/piweb-source/package; \
     RUNTIME_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web; \
+    PINS=/opt/patches/pi-web-source/build-pins.json; \
     mkdir -p "$(dirname "$ROOT")" "$(dirname "$RUNTIME_ROOT")" /opt/piweb/bin; \
     git init "$ROOT"; \
     git -C "$ROOT" remote add origin https://github.com/agegr/pi-web.git; \
-    PINNED_SOURCE_COMMIT="$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").sourceCommit')"; \
-    PINNED_SOURCE_REF="$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").sourceRef')"; \
+    PINNED_SOURCE_COMMIT="$(node -p 'require(process.argv[1]).sourceCommit' "$PINS")"; \
+    PINNED_SOURCE_REF="$(node -p 'require(process.argv[1]).sourceRef' "$PINS")"; \
+    NEXT_VERSION="$(node -p 'require(process.argv[1]).nextVersion' "$PINS")"; \
     test "$PI_WEB_SOURCE_COMMIT" = "$PINNED_SOURCE_COMMIT"; \
-    test "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").version')" = "$PI_WEB_VERSION"; \
+    test "$(node -p 'require(process.argv[1]).version' "$PINS")" = "$PI_WEB_VERSION"; \
+    test "$NEXT_VERSION" = 16.5.1; \
     git -C "$ROOT" fetch --depth=1 origin "refs/tags/$PINNED_SOURCE_REF:refs/tags/$PINNED_SOURCE_REF"; \
     test "$(git -C "$ROOT" rev-parse "refs/tags/$PINNED_SOURCE_REF^{commit}")" = "$PINNED_SOURCE_COMMIT"; \
     git -C "$ROOT" checkout --detach "$PINNED_SOURCE_COMMIT"; \
     test "$(git -C "$ROOT" rev-parse HEAD)" = "$PINNED_SOURCE_COMMIT"; \
-    echo "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").patchSha256')  /opt/pi-web-source/pi-web-0.12.0-next-16.4.6.patch" | sha256sum -c -; \
-    git -C "$ROOT" apply /opt/pi-web-source/pi-web-0.12.0-next-16.4.6.patch; \
-    echo "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").patchedPackageJsonSha256')  $ROOT/package.json" | sha256sum -c -; \
-    echo "$(node -p 'require("/opt/patches/pi-web-source/build-pins.json").patchedPackageLockSha256')  $ROOT/package-lock.json" | sha256sum -c -; \
-    node -e 'const p=require(process.argv[1]); if(p.version!==process.argv[2]||p.dependencies.next!=="16.4.6"||p.devDependencies["eslint-config-next"]!=="16.4.6")process.exit(1)' "$ROOT/package.json" "$PI_WEB_VERSION"; \
+    mapfile -t PATCHES < <(node -e 'for (const p of require(process.argv[1]).sourcePatches) console.log(p.sha256 + "  /opt/" + p.patch)' "$PINS"); \
+    test "${#PATCHES[@]}" -eq 3; \
+    for line in "${PATCHES[@]}"; do \
+      printf '%s\n' "$line" | sha256sum -c -; \
+      git -C "$ROOT" apply "${line#*  }"; \
+    done; \
+    echo "$(node -p 'require(process.argv[1]).patchedPackageJsonSha256' "$PINS")  $ROOT/package.json" | sha256sum -c -; \
+    echo "$(node -p 'require(process.argv[1]).patchedPackageLockSha256' "$PINS")  $ROOT/package-lock.json" | sha256sum -c -; \
+    node -e 'const p=require(process.argv[1]); if(p.version!==process.argv[2]||p.dependencies.next!==process.argv[3]||p.devDependencies["eslint-config-next"]!==process.argv[3])process.exit(1)' "$ROOT/package.json" "$PI_WEB_VERSION" "$NEXT_VERSION"; \
     cd "$ROOT"; npm ci --include=dev --no-fund; npm audit --audit-level=high --no-fund; \
     mapfile -d '' FILES < <(find "$ROOT" -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print0); \
     test "${#FILES[@]}" -ge 1; node /opt/patches/fix-unicode-space-paths.mjs "${FILES[@]}"; \
     NEXT_TELEMETRY_DISABLED=1 npm run build; \
-    node -e 'const p=require(process.argv[1]); if(p.version!=="16.4.6")process.exit(1)' "$ROOT/node_modules/next/package.json"; \
+    test "$(cat "$ROOT/.next/BUILD_ID")" = "$(node -p 'require(process.argv[1]).buildId' "$PINS")"; \
+    node -e 'const p=require(process.argv[1]); if(p.version!==process.argv[2])process.exit(1)' "$ROOT/node_modules/next/package.json" "$NEXT_VERSION"; \
     npm prune --omit=dev --ignore-scripts --no-fund; \
     rm -rf "$ROOT/.git" "$ROOT/.next/cache" "$ROOT/node_modules/.cache"; \
     test ! -e "$ROOT/.git" && test ! -e "$ROOT/.next/cache" && test ! -e "$ROOT/node_modules/.cache"; \
-    node /opt/patches/patch-preview-rotation.mjs "$ROOT"; \
+    test -f "$ROOT/.next/prerender-manifest.json"; \
     mv "$ROOT/.next/prerender-manifest.json" "$ROOT/.next/prerender-manifest.image.json"; \
     ln -s /tmp/pi-web-preview/prerender-manifest.json "$ROOT/.next/prerender-manifest.json"; \
     test -f "$ROOT/.next/server/preview-props.json"; \
     mv "$ROOT/.next/server/preview-props.json" "$ROOT/.next/server/preview-props.image.json"; \
     ln -s /tmp/pi-web-preview/preview-props.json "$ROOT/.next/server/preview-props.json"; \
     ln -s "$ROOT" "$RUNTIME_ROOT"; \
-    ln -s ../lib/node_modules/@agegr/pi-web/bin/pi-web.js /opt/piweb/bin/pi-web; \
+    install -m 0755 /opt/patches/pi-web-wrapper.sh /opt/piweb/bin/pi-web; \
+    test "$(/opt/piweb/bin/pi-web --version)" = "$PI_WEB_VERSION"; \
+    if /opt/piweb/bin/pi-web update --check; then echo "pi-web update must be refused" >&2; exit 1; fi; \
     rm -rf /tmp/npm-cache
 
-
-# pi-coding-agent 1.1.0 imports MCP_TYPESCRIPT_PREAMBLE, but its ^1.1.0 range
-# currently resolves pi-codemode 1.2.0, which removed that export. Keep the
-# compatible runtime as a nested dependency until upstream publishes aligned
-# pi-coding-agent/codemode releases; do not let a fresh registry resolution
-# break image builds for the same pinned pi-web version.
+# Pi Web 0.25.0 depends on pi-codemode 1.11.0 directly and SDK 1.11 no longer
+# imports MCP_TYPESCRIPT_PREAMBLE, so the nested pi-codemode 1.1.0 pin of 0.12.0
+# is gone. Fail the build if an older copy comes back next to the SDK.
 RUN set -euo pipefail; \
-    PIN_DIR=/tmp/pi-codemode-pin; \
-    AGENT_DIR=/opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent; \
-    mkdir -p "${PIN_DIR}" "${AGENT_DIR}/node_modules/@earendil-works/pi-codemode"; \
-    PACKAGE="$(cd "${PIN_DIR}" && npm pack --silent @earendil-works/pi-codemode@1.1.0)"; \
-    tar -xzf "${PIN_DIR}/${PACKAGE}" --strip-components=1 -C "${AGENT_DIR}/node_modules/@earendil-works/pi-codemode"; \
-    cd "${AGENT_DIR}"; \
-    node --input-type=module -e 'import { MCP_TYPESCRIPT_PREAMBLE } from "@earendil-works/pi-codemode/declarations"; if (typeof MCP_TYPESCRIPT_PREAMBLE !== "string") process.exit(1); console.log("[build] pi-codemode MCP declarations pinned compatibly");'; \
-    rm -rf /tmp/npm-cache /tmp/pi-codemode-pin
+    test ! -e /opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-codemode; \
+    node -e 'const p=require(process.argv[1]); if(!/^1\.11\./.test(p.version))process.exit(1)' /opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-codemode/package.json
 
 # Lock-pinned defaults for fresh installs. Keep each CLI in a separate image
 # layer; the combined install produced a 377 MiB blob that failed on a slow
@@ -263,38 +272,36 @@ RUN set -euo pipefail; \
     PTY="/opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/node-pty"; \
     node -e 'const p=require(process.argv[1]); if (typeof p.spawn !== "function") { throw new Error("node-pty loaded but has no spawn()"); } console.log("[build] node-pty OK");' "${PTY}"
 
-# Stop silent CJK path corruption. Upstream folds U+3000 and other Unicode
-# spaces to ASCII on every read/write/edit and builds the read fallback chain
-# from the folded path, so writes land at the wrong name while reporting
-# success, and two files differing only by space type cross-read. The patch
-# asserts every hunk, so an upstream bump fails the build rather than shipping
-# an image that quietly lost the fix.
+# Stop silent CJK path corruption. Up to SDK 1.8 upstream folded U+3000 and
+# other Unicode spaces to ASCII on every read/write/edit, so writes landed at
+# the wrong name while reporting success. SDK 1.11 (Pi Web 0.25.0) fixed it
+# upstream: the patch (the same file as Native v0.2.25) reports "upstream
+# already fixed" and changes nothing, and fails on any shape it does not know.
+# pi-sdk-cjk-paths.mjs proves the behaviour on this exact tree.
 #
-# Still required at pi-coding-agent 0.85.1: the only change upstream made to
-# these files since 0.83.0 was renaming a `signal` parameter to `context`.
+# Sign in with ChatGPT needs the installation's device ID. Pi Web 0.25.0 passes
+# it itself (createLoginOptions() in lib/model-runtime.ts), so the 0.12.0 patch
+# of the compiled login route is gone; this test fails the build if a later
+# Pi Web drops that wiring, and stops at the authorization URL (no network).
 COPY patches/ /opt/patches/
 RUN set -euo pipefail; \
-    mapfile -d '' FILES < <(find -L /opt/piweb/lib/node_modules/@agegr/pi-web \
+    PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web; \
+    mapfile -d '' FILES < <(find -L "$PI_WEB_ROOT" \
       -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print0); \
     echo "[patch] found ${#FILES[@]} path-utils.js copies"; \
     if [ "${#FILES[@]}" -lt 1 ]; then \
       echo "[patch] FAIL: expected at least 1 copy, found ${#FILES[@]}" >&2; \
       exit 1; \
     fi; \
-    node /opt/patches/fix-unicode-space-paths.mjs "${FILES[@]}" \
-    && node --test /opt/patches/tests/chatgpt-device-id.test.mjs \
-    && PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web node /opt/patches/tests/device-id-live.mjs \
-    && node /opt/patches/patch-chatgpt-device-id.mjs \
-       "/opt/piweb/lib/node_modules/@agegr/pi-web/.next/server/app/api/auth/login/[provider]/route.js" \
-    && node --check "/opt/piweb/lib/node_modules/@agegr/pi-web/.next/server/app/api/auth/login/[provider]/route.js" \
-    && grep -q '__piChatGPTDeviceId' \
-       "/opt/piweb/lib/node_modules/@agegr/pi-web/.next/server/app/api/auth/login/[provider]/route.js"
+    node /opt/patches/fix-unicode-space-paths.mjs "${FILES[@]}"; \
+    node /opt/patches/tests/pi-sdk-cjk-paths.mjs "$PI_WEB_ROOT"; \
+    PI_WEB_ROOT="$PI_WEB_ROOT" node --test /opt/patches/tests/chatgpt-device-id-upstream.test.mjs
 
 
 # Keep the SDK's extension cache per working folder (same patch and live test as
 # the HA add-on 0.15.34). Upstream @earendil-works/pi-coding-agent (still at
-# 1.8.0) keeps one folder and empties the cache whenever a load asks for
-# another. Pi Web opens chats in the project folder but Settings, the model
+# 1.11.0, which compares folders with pathsEqual()) keeps one folder and
+# empties the cache whenever a load asks for another. Pi Web opens chats in the project folder but Settings, the model
 # list, login and the MCP test in /data/pi-agent, so every switch evaluated all
 # extensions again: 25.9 s with eight on woowtech-ha (12-08), Pi Web silent
 # meanwhile and the MCP page timing out. The SDK is a server external package
@@ -310,9 +317,6 @@ RUN set -euo pipefail; \
     for file in "${LOADERS[@]}"; do node --check "$file"; done; \
     PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web \
       node --test /opt/patches/tests/extension-cache-live.test.mjs
-
-RUN PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web node --test /opt/patches/tests/omnigent-settings.test.mjs \
-    && node /opt/patches/patch-omnigent-settings.mjs /opt/piweb/lib/node_modules/@agegr/pi-web
 
 # Released pair: checksums and metadata are validated before installation.
 COPY candidate-packages/ /opt/candidate-packages/
@@ -359,6 +363,7 @@ ENV LANG=C.UTF-8 \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     PI_TELEMETRY=0 \
     PI_SKIP_VERSION_CHECK=1 \
+    PI_WEB_SKIP_VERSION_CHECK=1 \
     DEBIAN_FRONTEND=noninteractive \
     PI_SHARED_RUNTIME_BUNDLE_DIR=/opt/woow/pi-agent-shared-runtime \
     PI_SHARED_SDK_ROOT=/usr/local/lib/node_modules/@agegr/pi-web
@@ -439,9 +444,10 @@ RUN if [ "${VIDEO_TOOLS}" = "1" ]; then \
       echo "VIDEO_TOOLS=0 — skipping rclone"; \
     fi
 
-# The finished, patched pi-web tree from stage 1. `npm install -g --prefix` put
-# it under /opt/piweb/{lib,bin}, so it lands at /usr/local unchanged and the
-# `pi-web` bin stays a working RELATIVE symlink into lib/node_modules.
+# The finished, patched pi-web tree from stage 1, laid out under
+# /opt/piweb/{lib,bin} like a global npm install, so it lands at /usr/local
+# unchanged. bin/pi-web is patches/pi-web-wrapper.sh, which finds the package
+# relative to its own directory (lib/node_modules/@agegr/pi-web).
 COPY --from=piweb-builder /opt/piweb-source /opt/piweb-source
 COPY --from=piweb-builder /opt/piweb/lib/node_modules /usr/local/lib/node_modules
 COPY --from=piweb-builder /opt/piweb/bin              /usr/local/bin
@@ -514,7 +520,7 @@ RUN CHECK_HOME="$(mktemp -d)" \
 
 ARG BUILD_VERSION=dev
 ARG BUILD_REF=unknown
-ARG PI_WEB_VERSION=0.12.0
+ARG PI_WEB_VERSION=0.25.0
 
 ENV PI_AGENT_IMAGE_VERSION=${BUILD_VERSION} \
     PI_WEB_VERSION=${PI_WEB_VERSION} \

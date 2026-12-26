@@ -27,11 +27,11 @@ let child;
 try {
   const pkg = JSON.parse(fs.readFileSync(`${BUNDLE}/package.json`, 'utf8'));
   assert.equal(pkg.version, pins.omnigentPlugin.version);
-  // Pi Web is not in versions.json: the settings patch pins its compiled artifact hashes.
-  assert.equal(JSON.parse(fs.readFileSync('/usr/local/lib/node_modules/@agegr/pi-web/package.json', 'utf8')).version, '0.12.0');
+  // Pi Web is not in versions.json: patches/pi-web-source/build-pins.json pins its source, patches and lock.
+  assert.equal(JSON.parse(fs.readFileSync('/usr/local/lib/node_modules/@agegr/pi-web/package.json', 'utf8')).version, '0.25.0');
   // Check the dependency actually installed in the final image, rather than
   // trusting the candidate manifest or the upstream package's declared range.
-  assert.equal(JSON.parse(fs.readFileSync('/usr/local/lib/node_modules/@agegr/pi-web/node_modules/next/package.json', 'utf8')).version, '16.4.6');
+  assert.equal(JSON.parse(fs.readFileSync('/usr/local/lib/node_modules/@agegr/pi-web/node_modules/next/package.json', 'utf8')).version, '16.5.1');
   console.log('SMOKE: loading registered image plugin');
   seed(); const plugin = await loadPlugin(); assert.equal(typeof plugin.runtime.resumeAuthorizedHost, 'function'); assert.equal((await plugin.lifecycle()).active, true);
   // Registration never creates a setup conversation: no onboarding state, no session.
@@ -190,7 +190,7 @@ try {
   assert.equal((await plugin.lifecycle()).active, false);
   fs.writeFileSync(path.join(temporary, 'settings.json'), JSON.stringify({ packages: [] }));
   assert.equal(seed().seeded, false); assert.equal(await loadPlugin(), null);
-  console.log('Omnigent image smoke passed: the Paseo launcher starts the Omnigent launcher and Pi Web 0.12, its settings page answers, no setup conversation, no runtime install/login, worker result in the add-on log, pi-omnigent refuses install-ui, opt-out retained.');
+  console.log('Omnigent image smoke passed: the Paseo launcher starts the Omnigent launcher and Pi Web 0.25, its settings page answers, no setup conversation, no runtime install/login, worker result in the add-on log, pi-omnigent refuses install-ui, opt-out retained.');
 } finally {
   if (child?.pid) {
     try { process.kill(-child.pid, 'SIGTERM'); } catch {}

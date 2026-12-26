@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.25.0-r1
+
+- **Pi Web 0.12.0 → 0.25.0** (`agegr/pi-web` v0.25.0 =
+  `167d493f94a52682f70fe63bbc918cd8792886b7`, Next 16.5.1, Pi SDK 1.11.0), still
+  built from its pinned source commit. The image tag follows the Pi Web version,
+  so this release is `0.25.0-r1`. The plugins stay at Agent Connect 0.1.29 and
+  Omnigent 0.3.44 with the shared Runtime 0.1.6.
+  Pi Web 從 0.12.0 升到 0.25.0，映像版號改為 `0.25.0-r1`；外掛與共用 Runtime 不變。
+- The Pi Web patches are the container patch set shared byte for byte with the
+  PaaS image and the HA add-on (`patches/pi-web-source/build-pins.json` lists the
+  three source patches with their SHA-256, in the order the build applies them):
+  - `pi-web-0.25.0-deps.patch`: the dependency overrides and lock of Native
+    0.3.50 (`npm audit --audit-level=high` passes) and the build ID
+    `woow-pi-web-0.25.0-c1`; replaces `pi-web-0.12.0-next-16.4.6.patch`.
+  - `pi-web-0.25.0-preview-symlink-rotation.patch`: Pi Web 0.25 rotates both
+    preview-secret files at every start and refuses to start when it cannot, but
+    writes its temp file in `.next`, which is root-owned in the image; the patch
+    writes through the links into `/tmp/pi-web-preview` instead. Without it the
+    service would never start. Replaces `patch-preview-rotation.mjs` and
+    `rotate-preview-props.snippet.js`.
+  - `pi-web-0.25.0-settings-tabs.patch`: the Omnigent, Agent Connect and AI 帳號
+    Settings tabs (same ids, labels and pages as before) are now built from
+    source; replaces `patch-omnigent-settings.mjs` and its compiled-chunk pins.
+  - `patch-chatgpt-device-id.mjs` is gone: Pi Web 0.25 passes the ChatGPT device
+    ID itself. `patches/tests/chatgpt-device-id-upstream.test.mjs` fails the
+    build if that wiring disappears.
+  - `fix-extension-cache-per-cwd.mjs` rewritten for SDK 1.11 (`pathsEqual()`);
+    `fix-unicode-space-paths.mjs` is Native v0.2.25's: SDK 1.11 fixed the CJK
+    path folding upstream, so it reports "upstream already fixed", and the build
+    runs `patches/tests/pi-sdk-cjk-paths.mjs` on the real SDK.
+  - The nested pi-codemode 1.1.0 pin is removed (SDK 1.11 uses pi-codemode
+    1.11.0 directly); the build fails if a nested copy comes back.
+  設定頁三個分頁、預覽密鑰輪替、依賴安全更新改用三平台共用的原始碼補丁；ChatGPT 裝置 ID 與 CJK 路徑上游已修好，不再修補。
+- **`pi-web update` is refused** inside the container: `/usr/local/bin/pi-web`
+  is now `patches/pi-web-wrapper.sh`, which stops `update` / `update --check`
+  (it would install an unpatched Pi Web from npm) and passes everything else to
+  Pi Web. `PI_WEB_SKIP_VERSION_CHECK=1` (image ENV and wrapper default) turns
+  off Pi Web's "newer version available" notice: the image decides the version.
+  容器裡不能用 `pi-web update`，也不顯示 Pi Web 的新版本提示。
+- Upgrading from 0.12.0-r16, r15 or r14 is a plain image switch (same shared
+  Runtime); going back is the old checkout's `scripts/install.sh` on the same
+  volume. Pi Web 0.25 adds `pi-web-run/` and a few `settings.json` keys to the
+  volume; Pi Web 0.12 ignores them and the session format is unchanged.
+  從 r16／r15／r14 升級只是換映像；退回時用舊目錄的 `install.sh`，資料卷不用還原。
+- CI: `upgrade-host` now runs r16 (slim image, the default of a new r16 host;
+  its backup with `backup.sh --full`), r15 (full image) and r13 (first Runtime
+  migration) to this version. The image acceptance (`tests/connect-image.sh`)
+  also runs `patches/tests/container-layout-live.test.mjs` in the built image
+  as the nonroot UID: read-only `.next`, linked secrets, rotation, only this
+  launch's preview ID honoured, the three Settings tabs, the ChatGPT sign-in URL
+  with the device ID, `pi-web update` refused. `tests/preview-runtime.test.mjs`
+  applies the rotation patch to the vendored upstream 0.25.0 file
+  (`tests/fixtures/pi-web-0.25.0`) and shows the unpatched file failing in the
+  image layout. The published-preview fixture is the `@agegr/pi-web@0.25.0` npm
+  package. `quadlet-ci.yml` (checksum updated in `scripts/lib/quadlet-lib.manifest`)
+  runs the offline patch-script checks instead of the removed device-ID patch test.
+
 ## 0.12.0-r16
 
 - **Backups leave out data that is downloaded again.** `scripts/backup.sh`

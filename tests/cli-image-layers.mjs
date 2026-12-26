@@ -24,7 +24,9 @@ for (const [name, spec] of Object.entries(expected)) {
 
 assert.doesNotMatch(text, /COPY cli-runtime\/\s+\/opt\/pi-clis\//, "combined CLI builder copy is forbidden");
 assert.doesNotMatch(text, /COPY --from=piweb-builder \/opt\/pi-clis\s+\/opt\/pi-clis$/, "combined CLI final copy is forbidden");
-assert.match(text, /@earendil-works\/pi-codemode@1\.1\.0/, "pi-codemode stays on the API-compatible version used by pi-coding-agent");
+// Pi Web 0.25.0 depends on pi-codemode 1.11.0 directly; the nested 1.1.0 pin of Pi Web 0.12.0 must not come back.
+assert.doesNotMatch(text, /npm pack[^\n]*@earendil-works\/pi-codemode@/, "no nested pi-codemode pin next to SDK 1.11");
+assert.match(text, /test ! -e [^\n]*pi-coding-agent\/node_modules\/@earendil-works\/pi-codemode;/, "the build fails if a nested pi-codemode reappears");
 
 // Omnigent CLI: one hash-locked version, the same in the lock, the build check and the
 // runtime check, with Python and the venv in separate runtime layers.

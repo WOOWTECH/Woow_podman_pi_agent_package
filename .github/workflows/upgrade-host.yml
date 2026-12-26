@@ -1,10 +1,11 @@
-# Real host upgrade from each supported old side (tests/upgrade-host.sh):
-#   r15  the previous release, and r14 (same shared Runtime): install the published release
-#        with its own scripts/install.sh, a backup with its own scripts/backup.sh (old .tar),
-#        this checkout's scripts/upgrade.sh (plain switch, hot backup in the r16 .tar.gz
-#        format), this checkout's scripts/restore.sh from the .tar.gz and from the old .tar
-#        (data, logins, 0600 identity), scripts/prune-speech-models.sh, the old install.sh
-#        again (going back), and a candidate that fails after serving (recovery).
+# Real host upgrade from each supported old side (tests/upgrade-host.sh), Pi Web 0.12.0 to 0.25.0:
+#   r16  the previous release (slim image, the default of a new r16 host), and r15 (full image,
+#        same shared Runtime): install the published release with its own scripts/install.sh,
+#        a backup with its own scripts/backup.sh (old .tar; r16 with --full), this checkout's
+#        scripts/upgrade.sh (plain switch, hot backup in the .tar.gz format), this checkout's
+#        scripts/restore.sh from the .tar.gz and from the old .tar (data, logins, 0600
+#        identity), scripts/prune-speech-models.sh, the old install.sh again (going back to
+#        Pi Web 0.12.0 on the same volume), and a candidate that fails after serving (recovery).
 #   r13  the legacy first-Runtime migration, straight to this version: success path,
 #        scripts/rollback-runtime.sh back to r13, and failed upgrades with volume recovery
 #        (also after an MCP edit in Pi Web, and the refused restart over a hand-edited entry).
@@ -45,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: [r15, r14, r13]
+        from: [r16, r15, r13]
     steps:
       - uses: actions/checkout@v4
 

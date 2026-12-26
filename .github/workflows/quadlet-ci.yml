@@ -20,10 +20,14 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test ChatGPT OAuth device-id patch
+      # Pi Web 0.25.0 passes the ChatGPT device ID itself; the image build runs
+      # patches/tests/chatgpt-device-id-upstream.test.mjs on the built tree instead.
+      - name: Pi Web patch scripts (offline)
         run: |
-          node --test patches/tests/chatgpt-device-id.test.mjs
-          node --check patches/patch-chatgpt-device-id.mjs
+          node --test patches/tests/extension-cache-patch.test.mjs
+          node --check patches/fix-extension-cache-per-cwd.mjs
+          node --check patches/fix-unicode-space-paths.mjs
+          sh -n patches/pi-web-wrapper.sh
 
       - name: Verify shared Skills and global MCP scope
         run: node tests/shared-agent-state.mjs
