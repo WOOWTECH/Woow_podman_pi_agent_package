@@ -1,16 +1,29 @@
-# Agent Connect / Omnigent in Podman 0.25.0-r1
+# Agent Connect / Omnigent in Podman 0.25.0-r2
 
-The image contains the released Agent Connect 0.1.29 and Omnigent plugin 0.3.44
-pair ([v0.1.29](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.29),
-`d6952702`; [v0.3.44](https://github.com/WOOWTECH/pi-omnigent-plugin/releases/tag/v0.3.44),
-`22fd01dd`; the archives are the release assets byte for byte). Omnigent 0.3.44's
-combined adapter names Agent Connect 0.1.29 and also accepts 0.1.28; the
-Agent Connect adapter patch is unchanged (`22d3a604…`), so both move together and
+The image contains the released Agent Connect 0.1.30 and Omnigent plugin 0.3.45
+pair ([v0.1.30](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.30),
+`0cf022b7`; [v0.3.45](https://github.com/WOOWTECH/pi-omnigent-plugin/releases/tag/v0.3.45),
+`c4176e0c`; the archives are the release assets byte for byte, as listed in each
+release's `SHA256SUMS`). Omnigent 0.3.45's combined adapter names Agent Connect
+0.1.30 and also accepts 0.1.29 and 0.1.28; the Agent Connect adapter patch is
+unchanged (`22d3a604…`), so both move together and
 `tests/plugin-pair.test.mjs` checks the pairing. `cli-runtime/versions.json` records archive SHA-256, upstream commits,
 Agent Connect adapter and combined adapter digests. The build verifies both
 archives before extraction; tests check their cross-version metadata. The
 Pi Web 0.10 combined adapter is verified for provenance, never applied to the
-image's Pi Web 0.25.0 (the plugins stay at 0.1.29 / 0.3.44 with Pi Web 0.25.0).
+image's Pi Web 0.25.0.
+
+Agent Connect 0.1.30 changes, from 0.1.29, only how it gets the Pi SDK: the SDK
+is a peer dependency, no longer one of its `dependencies`. Pi Web 0.25's SDK 1.11
+loader warns about a host-provided package listed in `dependencies`, and Pi Web
+shows each loader warning as a notice in every new conversation; with 0.1.29
+(0.25.0-r1) that notice was "Host-provided extension packages must be declared in
+peerDependencies …". In the image the plugin's `node_modules` is a link to Pi
+Web's, so the plugin and its background supervisor use Pi Web's own SDK.
+`tests/connect-image-smoke.mjs` requires the image's loader to report 0 errors
+and 0 warnings for the bundled plugins, and `tests/extension-warnings.mjs` shows
+the same loader still warning for a throwaway package that lists the SDK under
+`dependencies`. The Paseo runtime is unchanged (`0.18.1-r1-650ff47586d4`).
 
 Use Settings → Agent Connect and Settings → Omnigent. Registration makes the
 plugins available without creating a setup conversation. Login and binding
@@ -79,7 +92,7 @@ layers within 256 MiB. No client is bundled at `/paseo-web`; connection targets
 open their official sites. No models are downloaded during build or tests.
 `BZIP2_PACKAGE` installs bzip2 without assigning its reserved `BZIP2` variable.
 
-Omnigent plugin 0.3.44's dependency installer requires Omnigent CLI 0.16.0 and
+Omnigent plugin 0.3.45's (as 0.3.44's) dependency installer requires Omnigent CLI 0.16.0 and
 its maintenance source guard. Keeping 0.12.0 would trigger dependency upgrades
 on first use. The image therefore uses the already hash-locked HA 0.16 inputs
 and the reviewed reminder, model-list and native-maintenance preservation

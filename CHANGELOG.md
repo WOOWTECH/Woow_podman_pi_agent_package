@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.25.0-r2
+
+- **Agent Connect 0.1.29 → 0.1.30 and Omnigent plugin 0.3.44 → 0.3.45**, the
+  released maintenance pair, moved together. The archives are the release assets
+  byte for byte, checked against each release's `SHA256SUMS`:
+  - [v0.1.30](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.30)
+    (`0cf022b7`): `woowtech-pi-paseo-0.1.30.tgz`
+    `1d2b00f4aa04c59b09e81d797a78e2679c0a7ce0d8931b498834d8582d7816f8`.
+  - [v0.3.45](https://github.com/WOOWTECH/pi-omnigent-plugin/releases/tag/v0.3.45)
+    (`c4176e0c`): `woowtech-pi-omnigent-plugin-0.3.45.tgz`
+    `89b69e8fe989d240cd2522bd3462f245e7d7da37a1dd2523885120ceeee25ccc`.
+  Agent Connect 0.1.30 lists the Pi SDK only under `peerDependencies`, so the
+  SDK 1.11 extension loader of Pi Web 0.25 no longer warns "Host-provided
+  extension packages must be declared in peerDependencies …", which 0.25.0-r1
+  showed as a notice in every new conversation. In the image the plugin still
+  resolves the SDK through its `node_modules` link to Pi Web's own copy. Its
+  adapter patch (`22d3a604…`) and Paseo runtime (`0.18.1-r1-650ff47586d4`) are
+  unchanged; Omnigent 0.3.45's adapter patches are byte-identical to 0.3.44
+  (combined `5762db12…`) and its combined adapter names 0.1.30 (and still accepts
+  0.1.29 and 0.1.28). No other change; Pi Web, the patches, the CLIs and the
+  shared Runtime 0.1.6 are as in 0.25.0-r1.
+  內建外掛換成 Agent Connect 0.1.30 與 Omnigent 0.3.45（兩者一起換）：Pi Web 0.25 不再在每個新對話顯示「Host-provided extension packages…」警告；其他都和 0.25.0-r1 相同。
+- The image acceptance (`tests/connect-image-smoke.mjs`, run by
+  `tests/connect-image.sh` in `agent-connect` and `publish`) now requires the
+  image's own Pi SDK loader to report 0 extension errors and 0 warnings for the
+  bundled plugins, and no "Host-provided extension packages" text in the Pi Web
+  log. `tests/extension-warnings.mjs` also loads a throwaway package that lists
+  the SDK under `dependencies` with the same loader and requires that warning,
+  so an empty list cannot come from a loader that stopped checking.
+  映像驗收新增：Pi Web 的外掛載入器對內建外掛必須是 0 錯誤、0 警告；並用一個故意寫錯的測試套件確認載入器仍會發出這個警告。
+- Upgrading from 0.25.0-r1 is a plain image switch (same Pi Web and shared
+  Runtime); going back is the 0.25.0-r1 checkout's `scripts/install.sh` on the
+  same volume. The paths from 0.12.0-r16, r15 and r14 are as in 0.25.0-r1, and
+  CI `upgrade-host` still runs r16, r15 and r13 to this version (the 0.25.0-r1
+  path itself is not in that matrix).
+  從 0.25.0-r1 升級只是換映像；退回時用 0.25.0-r1 目錄的 `install.sh`。CI 的 upgrade-host 仍跑 r16、r15、r13 三條路線。
+
 ## 0.25.0-r1
 
 - **Pi Web 0.12.0 → 0.25.0** (`agegr/pi-web` v0.25.0 =

@@ -6,9 +6,9 @@ import { execFileSync } from 'node:child_process';
 const pins = JSON.parse(fs.readFileSync('cli-runtime/versions.json'));
 const sha = data => createHash('sha256').update(data).digest('hex');
 test('released archives match immutable paired versions, source and adapter pins', () => {
-  assert.equal(pins.agentConnect.version, '0.1.29'); assert.equal(pins.omnigentPlugin.version, '0.3.44');
-  assert.equal(pins.agentConnect.sha256, '49ac82a60d8ef0bcd71acb1ca822bcec83e80ac7a34f13e37ae1f0582715adb7');
-  assert.equal(pins.omnigentPlugin.sha256, 'bcad5ea3d032240f943c1b55266c3e0c110785efe61b1ac11757f5e442bb7091');
+  assert.equal(pins.agentConnect.version, '0.1.30'); assert.equal(pins.omnigentPlugin.version, '0.3.45');
+  assert.equal(pins.agentConnect.sha256, '1d2b00f4aa04c59b09e81d797a78e2679c0a7ce0d8931b498834d8582d7816f8');
+  assert.equal(pins.omnigentPlugin.sha256, '89b69e8fe989d240cd2522bd3462f245e7d7da37a1dd2523885120ceeee25ccc');
   for (const pin of [pins.agentConnect, pins.omnigentPlugin]) {
     assert.equal(sha(fs.readFileSync(pin.archive)), pin.sha256);
     const pkg = JSON.parse(execFileSync('tar', ['-xOzf', pin.archive, 'package/package.json']));
