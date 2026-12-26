@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
+import { assertNoExtensionWarnings, HOST_PROVIDED_WARNING } from './extension-warnings.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'podman-connect-'));
 const home = path.join(dir, 'home'); fs.mkdirSync(home);
 Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: dir, PI_AGENT_DATA_DIR: dir,
@@ -58,9 +59,9 @@ async function settings(name) {
 try {
   await start();
   const { state: ac, headers } = await settings('paseo');
-  assert.equal(ac.installed, true); assert.equal(ac.enabled, true); assert.equal(ac.version, '0.1.29');
+  assert.equal(ac.installed, true); assert.equal(ac.enabled, true); assert.equal(ac.version, '0.1.30');
   const { state: omni } = await settings('omnigent');
-  assert.equal(omni.version, '0.3.44'); assert.equal(omni.loginConfirmed, false);
+  assert.equal(omni.version, '0.3.45'); assert.equal(omni.loginConfirmed, false);
   assert.equal((await fetch(base + '/omnigent')).status, 401, 'Basic Auth also protects new Settings pages');
   // AI 帳號 (saved Claude Code / Codex logins) through the same gateway: Basic Auth, page token and origin all apply,
   // both image CLIs are found, nothing is signed in, and reading the page saves nothing.
@@ -81,6 +82,9 @@ try {
   const loader = new sdk.DefaultResourceLoader({ cwd: home, agentDir: dir, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true });
   await loader.reload(); const loaded = loader.getExtensions(); assert.deepEqual(loaded.errors, []);
   for (const name of ['pi-paseo-plugin', 'pi-omnigent-plugin']) assert.ok(loaded.extensions.some(extension => extension.path.includes(name)), `${name} really loaded by Pi Web SDK`);
+  // 0 extension warnings, so no "Host-provided extension packages" notice in Pi Web (tests/extension-warnings.mjs).
+  await assertNoExtensionWarnings(sdk, loaded);
+  console.log(`Pi Web SDK loader: ${loaded.extensions.length} extensions, 0 errors, 0 warnings; control package warned`);
   const response = await request('/api/paseo', { ...headers, 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ action: 'stop' }) });
   assert.equal(response.status, 200);
   await stop();
@@ -116,8 +120,9 @@ try {
   assert.deepEqual(sessions, [], 'startup/restart never creates setup conversations');
   await stop();
   assert.doesNotMatch(logs, /SyntaxError|ERR_MODULE_NOT_FOUND|does not provide an export|settings socket unavailable|settings unavailable|initialization needs attention/);
+  assert.doesNotMatch(logs, HOST_PROVIDED_WARNING, 'no host-provided package warning in the Pi Web log');
   assert.equal(providerCalls, 0, 'configured synthetic model/provider receives no requests during startup, Settings or restart');
-  console.log('PASS actual offline Podman entrypoint: paired SDK extensions, Settings endpoints, auth/origin/token guards, clean stop, restart retains disables and synthetic identity/credentials; model/provider calls=0.');
+  console.log('PASS actual offline Podman entrypoint: paired SDK extensions with 0 loader warnings, Settings endpoints, auth/origin/token guards, clean stop, restart retains disables and synthetic identity/credentials; model/provider calls=0.');
 } finally {
   provider.close(); provider.closeAllConnections();
   if (child?.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} child.stdout.destroy(); child.stderr.destroy(); }

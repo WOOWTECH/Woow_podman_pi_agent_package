@@ -126,7 +126,7 @@ for f in pi-paseo/daemon/daemon-keypair.json pi-paseo/daemon/server-id home/.cod
 done
 safety=$(find "$work/home/backups/pi-agent/pre-restore" -name '*.tar.gz' | head -n1)
 expect "the safety backup uses the new format" test -n "$safety"
-tar -tzf "$safety" | grep -qx './workspace/later.txt' || bad "the safety backup lacks the file written after the backup"
+tar -tzf "$safety" | grep -x './workspace/later.txt' >/dev/null || bad "the safety backup lacks the file written after the backup"
 ok
 
 echo "== restore.sh: an old podman volume export (.tar), and a renamed .tar.gz"

@@ -55,7 +55,7 @@ What is **identical** on purpose: the `pi` launcher wrapper, the CJK path patch,
 ---
 
 ## Install
-**Image revision 0.25.0-r1** moves Pi Web from 0.12.0 to **0.25.0** (Next 16.5.1, Pi SDK 1.11.0), built from its pinned source commit with the patch set shared byte for byte with the PaaS image and the HA add-on: the Omnigent, Agent Connect and AI 帳號 Settings tabs are now a source patch, the preview secrets are rotated at every start through the links into the private runtime directory, and `pi-web update` (new in 0.25) is refused inside the container because it would install an unpatched Pi Web from npm; the "newer version available" notice is off (`PI_WEB_SKIP_VERSION_CHECK=1`). The plugins stay at Agent Connect 0.1.29 and Omnigent 0.3.44. The image also includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.29 and the Omnigent plugin 0.3.44 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on). New installs use the slim image (no video tools; `PI_VIDEO_TOOLS=true` turns them on), backups leave out speech models, caches and other data that is downloaded again (restore takes the new `.tar.gz` and the old `.tar`), and `scripts/prune-speech-models.sh` removes a speech model left over while dictation is off.
+**Image revision 0.25.0-r2** bundles the released Agent Connect 0.1.30 and Omnigent plugin 0.3.45: Agent Connect now lists the Pi SDK only as a peer dependency, so Pi Web 0.25 no longer opens every new conversation with an extension warning ("Host-provided extension packages …"), and the image acceptance requires 0 extension warnings. Everything else is as in 0.25.0-r1. **Image revision 0.25.0-r1** moves Pi Web from 0.12.0 to **0.25.0** (Next 16.5.1, Pi SDK 1.11.0), built from its pinned source commit with the patch set shared byte for byte with the PaaS image and the HA add-on: the Omnigent, Agent Connect and AI 帳號 Settings tabs are now a source patch, the preview secrets are rotated at every start through the links into the private runtime directory, and `pi-web update` (new in 0.25) is refused inside the container because it would install an unpatched Pi Web from npm; the "newer version available" notice is off (`PI_WEB_SKIP_VERSION_CHECK=1`). The image also includes Claude Code 2.1.296, Codex 0.162.1 and the Omnigent CLI (`omni`, omnigent 0.16.0), and fixes ChatGPT OAuth installation identity. It bundles the official shared Runtime 0.1.6 (same as PaaS and HA), which shares Pi Web-installed skills, global MCP servers (through one `pi_shared_runtime` bridge entry, so Claude Code and Codex tool names change), host-local shared memory and workspace files across Pi, Claude Code and Codex ([docs/shared-agent-state.md](docs/shared-agent-state.md)); Pi plugins and extensions remain Pi-only. Each CLI is installed in its own image layer to keep registry transfers bounded. Users still complete account authorization themselves, on Settings → AI 帳號 ([docs/ai-accounts.md](docs/ai-accounts.md): several saved Claude Code / Codex logins, one-click switching) or in a terminal. Extension code stays cached per working folder, so moving between a chat and Settings no longer reloads every extension. Executables in the persistent home’s `.local/bin` take precedence. Agent Connect 0.1.30 and the Omnigent plugin 0.3.45 are bundled; Agent Connect's dictation is off by default ([docs/agent-connect.md](docs/agent-connect.md) says how to turn it on). New installs use the slim image (no video tools; `PI_VIDEO_TOOLS=true` turns them on), backups leave out speech models, caches and other data that is downloaded again (restore takes the new `.tar.gz` and the old `.tar`), and `scripts/prune-speech-models.sh` removes a speech model left over while dictation is off.
 
 
 Requires rootless Podman ≥ 4.9 (Quadlet keep-id; tested with 4.9.3 on Ubuntu 24.04),
@@ -99,13 +99,13 @@ causes downtime.
 | `--no-start` | install the units and `daemon-reload`, but start or restart nothing |
 | `--dry-run` | render, validate and report what would change; touch nothing |
 
-The tag is `<pi-web version>-r<package revision>` (today `0.25.0-r1`) and is
+The tag is `<pi-web version>-r<package revision>` (today `0.25.0-r2`) and is
 pinned in `quadlet/pi-web.container`; `Pull=never`, because `install.sh` uses
 the images built on the host itself.
 
 The arm64 host-control image is also published as
 `ghcr.io/woowtech/woow-podman-pi-agent-host` by `.github/workflows/publish.yml`
-when a git tag equal to the quadlet's image tag is pushed (e.g. `0.25.0-r1`):
+when a git tag equal to the quadlet's image tag is pushed (e.g. `0.25.0-r2`):
 `<tag>` is the full image and `<tag>-slim` the `PI_VIDEO_TOOLS=false` one. Each
 release's notes carry both arm64 manifest digests; pull by digest, not by tag.
 A published tag is never overwritten: change the image, bump `-rN`. The base
@@ -185,6 +185,10 @@ and before a recovery restart. Recovery also checks the running image ID.
 Apart from the first shared Runtime migration below, it does not restore the
 data volume. Check the service and backup before any retry. A failed recovery
 requires manual review.
+
+From 0.25.0-r1 the upgrade is a plain image switch (same Pi Web and shared Runtime,
+only the bundled Agent Connect / Omnigent pair changes); to go back, run
+`./scripts/install.sh` from a kept 0.25.0-r1 checkout while its image is present.
 
 From 0.12.0-r16, r15 or r14 (the same shared Runtime 0.1.6) the upgrade is a plain
 image switch, Pi Web 0.12.0 to 0.25.0: no stopped-volume backup and no migration; the
@@ -354,7 +358,7 @@ cd Woow_podman_pi_agent_package && git pull
 
 The old files are copied to `~/.local/state/woow-quadlet/pi-agent/` (`replaced/`,
 `adopted/`) before they are overwritten. Mounts, environment, network, volume
-and port stay the same; only the image tag changes (`:latest` → `:0.25.0-r1`)
+and port stay the same; only the image tag changes (`:latest` → `:0.25.0-r2`)
 and the auto-update label goes. To roll back, copy the old files back and run
 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`;
 the old `:latest` image is still there.

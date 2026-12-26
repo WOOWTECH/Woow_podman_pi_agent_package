@@ -2,5 +2,5 @@
 *.tgz
 .DS_Store
 
-!candidate-packages/woowtech-pi-paseo-0.1.29.tgz
-!candidate-packages/woowtech-pi-omnigent-plugin-0.3.44.tgz
+!candidate-packages/woowtech-pi-paseo-0.1.30.tgz
+!candidate-packages/woowtech-pi-omnigent-plugin-0.3.45.tgz

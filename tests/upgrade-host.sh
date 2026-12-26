@@ -267,7 +267,9 @@ if [[ $from == r16 || $from == r15 ]]; then
   regen_present no || fail "regenerable data came back from the .tar.gz"
   in_pi 'if(require("node:fs").existsSync("/data/pi-agent/workspace/after-backup.txt")) process.exit(1)' || fail "a write after the backup survived the restore"
   safety=$(find "$HOME/backups/pi-agent/pre-restore" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %p\n' | sort -n | tail -n1 | cut -d' ' -f2-)
-  tar -tzf "$safety" | grep -qx './workspace/after-backup.txt' || fail "the pre-restore safety backup lacks the later write"
+  # grep without -q reads the whole listing: with -q it exits at the match, tar then dies of SIGPIPE ("tar: stdout:
+  # write error") and pipefail turns a present file into this failure (r15-to-candidate, 2026-12-26).
+  tar -tzf "$safety" | grep -x './workspace/after-backup.txt' >/dev/null || fail "the pre-restore safety backup lacks the later write"
   runtime_volume_ok
   legacy_mcp_answers
   agent_connect new check
