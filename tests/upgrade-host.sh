@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# tests/upgrade-host.sh <old-checkout> [r15|r14|r13]: the real upgrade path on a disposable host (CI:
+# tests/upgrade-host.sh <old-checkout> [r16|r15|r13]: the real upgrade path on a disposable host (CI:
 # .github/workflows/upgrade-host.yml, ubuntu-24.04-arm, rootless Podman 4.9 + systemd --user
 # with linger). Never run it on a host that serves anything: it installs, upgrades, rolls
 # back and finally uninstalls pi-web and its volume for the current account. The target is
 # the image this checkout's quadlet/pi-web.container pins.
 #
-# r15 (default; the previous release) and r14 (same shared Runtime 0.1.6):
-#   1. install 0.12.0-r15/r14 with its own scripts/install.sh (the published arm64 image,
+# r16 (default; the previous release, Pi Web 0.12.0) and r15 (same shared Runtime 0.1.6):
+#   1. install 0.12.0-r16/r15 with its own scripts/install.sh (the published arm64 image,
 #      pulled by digest and tagged as the local build), write synthetic provider/user data
 #      and data a restore does not need (a speech model, Codex tmp/packages, caches, a
 #      sign-in in progress, ...), then a backup with the OLD scripts/backup.sh (the .tar of
-#      `podman volume export`)
+#      `podman volume export`; r16 writes it with --full, its default being the .tar.gz).
+#      r16 installs from its own example env file, i.e. the slim image (PI_VIDEO_TOOLS=false,
+#      the default of a new r16 host), so the candidate is the slim image too; r15's example
+#      says PI_VIDEO_TOOLS=true and keeps the full variant on both sides.
 #   2. scripts/upgrade.sh to this checkout: a plain image switch (no stopped-volume backup,
-#      no Runtime migration), its hot backup in the 0.12.0-r16 .tar.gz format without the
+#      no Runtime migration, Pi Web 0.12.0 -> 0.25.0), its hot backup in the .tar.gz format without the
 #      regenerable data (sizes logged next to the old .tar), every write kept, legacy MCP
 #      through the bridge, wrappers, Agent Connect (running since the old install) back on
 #      this checkout's runtime revision with the daemon identity and credentials recorded
@@ -21,8 +24,9 @@
 #      logins and the 0600 daemon identity come back, Agent Connect runs with the recorded
 #      identity; the regenerable data is absent after the new format and present after the
 #      old one, where scripts/prune-speech-models.sh then removes the leftover model
-#   3. writes on the candidate, then the old side's own scripts/install.sh: it serves the
-#      volume with every write, the Runtime entries intact, Agent Connect on its revision
+#   3. writes on the candidate, then the old side's own scripts/install.sh (going back to Pi Web
+#      0.12.0 on the volume Pi Web 0.25.0 wrote): it serves the volume with every write, the
+#      Runtime entries intact, Agent Connect on its revision
 #   4. scripts/upgrade.sh with PI_INSTALL_TEST_AFTER_START failing after the candidate
 #      served: the previous units come back and the old side restarts on the same volume
 #
@@ -43,21 +47,27 @@
 #      names the entry, both exports and the manual start command, which works
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [r15|r14|r13]}" && pwd -P)
-from=${2:-r15}
+old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [r16|r15|r13]}" && pwd -P)
+from=${2:-r16}
+# old_ref: the published arm64 manifest digest (release notes) of the variant the old side's own
+# example env file selects; variant: that image's tag suffix (-slim for PI_VIDEO_TOOLS=false).
 case $from in
-  r15) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:b9cc5a592e6e37f77c7a1055d3ed93b93556297b8da52f2542d51ff83e60f6f9 ;;
-  r14) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:292dc4fcf358e1e6ccb1e468e4367bf0db0d39738ea3f7cfac1f443f0813529c ;;
-  r13) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396 ;;
-  *) echo "usage: tests/upgrade-host.sh <old checkout> [r15|r14|r13]" >&2; exit 2 ;;
+  r16) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:31d07f24c6d6b4e559e91c6344fa03829f824ad000389e9ecd881e1e46a75817 variant=-slim ;;
+  r15) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:b9cc5a592e6e37f77c7a1055d3ed93b93556297b8da52f2542d51ff83e60f6f9 variant= ;;
+  r13) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396 variant= ;;
+  *) echo "usage: tests/upgrade-host.sh <old checkout> [r16|r15|r13]" >&2; exit 2 ;;
 esac
 old_tag=localhost/woow-podman-pi-agent-host:0.12.0-$from
 grep -qxF "Image=$old_tag@@PI_IMAGE_VARIANT@@" "$old/quadlet/pi-web.container" || { echo "FAIL: $old is not the 0.12.0-$from checkout" >&2; exit 1; }
-# The candidate: the full image this checkout pins. The old side's env file says
-# PI_VIDEO_TOOLS=true (its example's default), so the upgrade keeps the full variant even
-# though a new install of this checkout gets the slim image.
+want_tools=true
+[[ -z $variant ]] || want_tools=false
+grep -qxF "PI_VIDEO_TOOLS=$want_tools" "$old/config/pi-agent.env.example" || { echo "FAIL: $from's example env file does not select the ${variant:-full} image" >&2; exit 1; }
+old_image=$old_tag$variant
+# The candidate: the image this checkout pins, in the variant the old side's env file selects
+# (upgrade.sh keeps the env file): full from r15/r13, slim from r16.
 target_tag=$(sed -n 's/^Image=\(.*\)@@PI_IMAGE_VARIANT@@$/\1/p' "$REPO/quadlet/pi-web.container")
 [[ $target_tag == localhost/woow-podman-pi-agent-host:* && $target_tag != "$old_tag" ]] || { echo "FAIL: cannot read the candidate tag" >&2; exit 1; }
+target_image=$target_tag$variant
 STATE=$HOME/.local/state/woow-quadlet/pi-agent
 logs=${UPGRADE_HOST_LOGS:-${RUNNER_TEMP:-/tmp}/upgrade-host-logs}
 work=$(mktemp -d)
@@ -87,8 +97,8 @@ verify_sums() {
 
 step "install 0.12.0-$from from its own checkout"
 podman pull -q "$old_ref" >/dev/null
-podman tag "$old_ref" "$old_tag"
-old_id=$(podman image inspect --format '{{.Id}}' "$old_tag")
+podman tag "$old_ref" "$old_image"
+old_id=$(podman image inspect --format '{{.Id}}' "$old_image")
 (cd "$old" && bash scripts/install.sh) >"$logs/1-install-$from.log" 2>&1 || { tail -n 80 "$logs/1-install-$from.log"; fail "$from install"; }
 [[ $(running_id) == "$old_id" ]] || fail "$from does not run the published $from image"
 healthy "$from-installed"
@@ -186,7 +196,7 @@ wait_healthy() {
   fail "pi-web did not become healthy ($1)"
 }
 
-if [[ $from == r14 || $from == r15 ]]; then
+if [[ $from == r16 || $from == r15 ]]; then
   step "synthetic data on $from"
   podman exec -i pi-web sh -c 'umask 077; cat >/data/pi-agent/legacy-echo.mjs' <"$REPO/tests/legacy/echo-mcp-server.mjs"
   in_pi '
@@ -211,7 +221,10 @@ if [[ $from == r14 || $from == r15 ]]; then
   regen_present yes
   podman exec pi-web sh -c 'stat -c "%a %n" /data/pi-agent/pi-paseo/daemon/daemon-keypair.json /data/pi-agent/pi-paseo/daemon/server-id' | tee "$logs/identity-modes-$from.log"
   kept_before=$(kept_state)
-  (cd "$old" && bash scripts/backup.sh --dest "$work/old-backup") >"$logs/1b-backup-$from.log" 2>&1 || { tail -n 40 "$logs/1b-backup-$from.log"; fail "$from backup.sh"; }
+  # r16's backup.sh writes the .tar.gz by default; --full is its `podman volume export` (.tar).
+  old_backup_args=(--dest "$work/old-backup")
+  [[ $from == r16 ]] && old_backup_args+=(--full)
+  (cd "$old" && bash scripts/backup.sh "${old_backup_args[@]}") >"$logs/1b-backup-$from.log" 2>&1 || { tail -n 40 "$logs/1b-backup-$from.log"; fail "$from backup.sh"; }
   old_tar=$(verify_sums "$work/old-backup")
   [[ $old_tar == *.tar ]] || fail "$from backup.sh did not write a .tar: $old_tar"
   wait_healthy "after $from backup.sh"
@@ -237,7 +250,7 @@ if [[ $from == r14 || $from == r15 ]]; then
     "$from" "$(stat -c %s "$old_tar")" "$(wc -l <<<"$old_members")" "$(stat -c %s "$new_tgz")" "$(wc -l <<<"$members")" | tee "$logs/backup-sizes-$from.log"
   rb=$(newest 'upgrade-*')
   [[ ! -e $rb/before-runtime && ! -e $rb/after-runtime ]] || fail "a plain image switch exported the volume into $rb"
-  target_id=$(podman image inspect --format '{{.Id}}' "$target_tag")
+  target_id=$(podman image inspect --format '{{.Id}}' "$target_image")
   [[ $(running_id) == "$target_id" && $target_id != "$prev_id" ]] || fail "pi-web does not run the candidate image"
   healthy upgraded
   runtime_volume_ok
@@ -380,7 +393,7 @@ rb=$(newest 'upgrade-*')
 before=$(verify_sums "$rb/before-runtime")
 echo "stopped-volume backup: $before"
 [[ ! -e $rb/after-runtime ]] || fail "a successful upgrade left an after-runtime export"
-target_id=$(podman image inspect --format '{{.Id}}' "$target_tag")
+target_id=$(podman image inspect --format '{{.Id}}' "$target_image")
 [[ $(running_id) == "$target_id" && $target_id != "$prev_id" ]] || fail "pi-web does not run the candidate image"
 healthy upgraded
 in_pi '

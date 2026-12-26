@@ -23,7 +23,7 @@ try {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   server.listen(socket, () => fs.chmodSync(socket, 0o666));
 } catch { console.error('Paseo settings socket unavailable; Pi Web remains available.'); }
-// Preserve the existing Omnigent bridge and official Pi Web 0.12 launcher: the one
+// Preserve the existing Omnigent bridge and the image's Pi Web 0.25 launcher: the one
 // beside this directory (/usr/local/lib/pi-omnigent-ha/launch.mjs in the image).
 const child = spawn(process.execPath, [path.join(import.meta.dirname, '../pi-omnigent-ha/launch.mjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
 // Stop budget (issue 212): Supervisor SIGKILLs the container 10 s after
