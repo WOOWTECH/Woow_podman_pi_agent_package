@@ -1,0 +1,82 @@
+# 新對話實測（草稿，不合併）：在 GitHub 的 arm64 runner 上用 podman 跑「已發布」的 0.25.0-r2 映像（按 digest 拉），
+# Pi 指到容器內的假模型端點（不用真金鑰、不連外），用 Playwright 開 Pi Web：開兩個新對話、各收到回覆，再開
+# Omnigent／Agent Connect／AI 帳號三個設定分頁；每一步都在頁面文字、整頁 HTML、瀏覽器 console 找 Pi SDK 1.11 的
+# 「Host-provided extension packages … peerDependencies」警告，最後也找 podman logs。
+# 0.25.0-r1（Agent Connect 0.1.29，有警告）是對照組：那一列必須找得到警告，才證明這個搜尋真的會抓。
+name: e2e new chat (draft, not for merge)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+env:
+  PW_VERSION: 1.55.0
+jobs:
+  podman:
+    name: Podman ${{ matrix.tag }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: 0.25.0-r2
+            image: ghcr.io/woowtech/woow-podman-pi-agent-host:0.25.0-r2@sha256:992087e8ae20a2824118c2f8020db7d035b5e895f517996d4bd124fcbddb58ac
+            expect_warning: '0'
+          - tag: 0.25.0-r1
+            image: ghcr.io/woowtech/woow-podman-pi-agent-host:0.25.0-r1@sha256:18fbcbe31a66455bdcee8387a675fc4bd5142c987c607446d72493a8c5e6c1ef
+            expect_warning: '1'
+    env:
+      EVID: ${{ github.workspace }}/evidence
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: podman
+        run: |
+          mkdir -p "$EVID/cli"
+          sudo apt-get update -qq && sudo apt-get install -y podman
+          podman --version | tee "$EVID/podman-version.txt"
+      - name: Pull the published image by digest
+        run: |
+          podman pull "$IMAGE" || { echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin; podman pull "$IMAGE"; }
+          podman image inspect "$IMAGE" --format '{{.Architecture}} {{.Digest}} {{index .Labels "org.opencontainers.image.revision"}}' | tee "$EVID/image.txt"
+      - name: Start pi-web, point Pi at the mock endpoint inside the container, restart
+        run: |
+          podman volume create e2e-data
+          podman run -d --name pi-web -p 127.0.0.1:30141:30141 -e PI_WEB_HOSTNAME=0.0.0.0 -e VIDEO_PIPELINE_ENABLED=false \
+            -v e2e-data:/data/pi-agent "$IMAGE"
+          up() { for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:30141/api/home && return 0; sleep 2; done; podman logs --tail 80 pi-web >&2; return 1; }
+          up
+          podman cp .github/e2e-newchat/mock-openai.mjs pi-web:/tmp/mock-openai.mjs
+          podman cp .github/e2e-newchat/seed-mock.mjs pi-web:/tmp/seed-mock.mjs
+          podman exec pi-web node /tmp/seed-mock.mjs /data/pi-agent | tee "$EVID/seed.json"
+          podman restart pi-web
+          podman exec -d pi-web node /tmp/mock-openai.mjs 18080 127.0.0.1 /tmp/mock-requests.log
+          up
+          podman exec pi-web sh -c 'for p in /usr/local/lib/node_modules/@agegr/pi-web /opt/woow/plugins/* /data/pi-agent/plugins/*; do [ -f "$p/package.json" ] && node -p "require(\"$p/package.json\").name + \" \" + require(\"$p/package.json\").version"; done' 2>/dev/null | sort -u | tee "$EVID/versions.txt" || true
+      - name: Playwright (bundled Chromium, arm64)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Two new chats, settings tabs, warning search
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: node .github/e2e-newchat/newchat.mjs --url http://127.0.0.1:30141 --out "$EVID" --label "podman-${{ matrix.tag }}-arm64" || echo "driver exit $?"
+      - name: Logs and the verdict
+        run: |
+          podman logs pi-web 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/podman-logs.log" || true
+          podman cp pi-web:/tmp/mock-requests.log "$EVID/mock-requests.log" || true
+          node .github/e2e-newchat/verdict.mjs --out "$EVID" --expect-warning "${{ matrix.expect_warning }}" --logs "$EVID/podman-logs.log"
+      - name: Evidence (screenshots, receipts, redacted logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-podman-${{ matrix.tag }}
+          path: ${{ github.workspace }}/evidence
+          retention-days: 14
