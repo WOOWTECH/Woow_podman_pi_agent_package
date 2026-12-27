@@ -37,6 +37,21 @@ const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const browser = await chromium.launch({ channel: channel || undefined, headless: !headed,
   args: ['--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage'] });
 const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale });
+// Pi Web shows a session's startup notices for 5 s (NOTICE_VISIBLE_MS), so a look after the reply can miss them. An
+// observer installed before any page script records every text that ever appears in the page with the warning in it.
+await context.addInitScript(() => {
+  const RE = /Host-provided extension packages|peerDependencies/;
+  window.__e2eWarn = [];
+  const check = node => {
+    if (!node || node.nodeName === 'SCRIPT' || node.nodeName === 'STYLE') return;
+    const t = node.textContent || '';
+    if (t && RE.test(t)) window.__e2eWarn.push({ at: Date.now(), text: t.replace(/\s+/g, ' ').slice(0, 400) });
+  };
+  const start = () => new MutationObserver(ms => {
+    for (const m of ms) { if (m.type === 'characterData') check(m.target.parentNode || m.target); for (const n of m.addedNodes) check(n); }
+  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  if (document.documentElement) start(); else document.addEventListener('readystatechange', start, { once: true });
+});
 const page = await context.newPage();
 page.on('console', m => { const t = m.text(); if (WARN_RE.test(t)) R.consoleHits.push(t.slice(0, 400)); });
 page.on('pageerror', e => R.pageErrors.push(String(e).slice(0, 300)));
@@ -55,7 +70,8 @@ async function scan(where) {
     const ft = await frame.locator('body').innerText({ timeout: 3000 }).catch(() => '');
     for (const l of ft.split('\n')) if (WARN_RE.test(l)) textHits.push(`[frame ${frame.url().replace(/^https?:\/\/[^/]+/, '')}] ${l.slice(0, 300)}`);
   }
-  const entry = { where, textHits, htmlHits: htmlHits.slice(0, 5), textChars: text.length };
+  const seen = await page.evaluate(() => (window.__e2eWarn || []).length).catch(() => 0);
+  const entry = { where, textHits, htmlHits: htmlHits.slice(0, 5), observerHitsSoFar: seen, textChars: text.length };
   R.domScans.push(entry); save();
   return textHits.length + htmlHits.length;
 }
@@ -81,15 +97,35 @@ async function step(name, fn) {
 const settingsButton = () => page.getByRole('button', { name: /^(Settings|設定|设置)$/ }).first();
 const composer = () => page.locator('textarea:visible').first();
 
+// While a chat starts: every 250 ms look at what the observer recorded, and photograph the page the moment it records
+// something (the toast is gone 5 s later).
+function watchWarnings(k) {
+  let stop = false, shotTaken = null;
+  const done = (async () => {
+    let last = 0;
+    while (!stop) {
+      const count = await page.evaluate(() => (window.__e2eWarn || []).length).catch(() => last);
+      if (count > last && !shotTaken) shotTaken = await shot(`chat${k}-warning-seen`);
+      last = count;
+      await new Promise(r => setTimeout(r, 250));
+    }
+  })();
+  return async () => { stop = true; await done; return shotTaken; };
+}
+
 async function sendAndWait(k) {
   const msg = `e2e new chat ${k} on ${label}`;
   const ta = composer(); await ta.waitFor({ timeout: 60000 });
+  const stopWatch = watchWarnings(k);
   await ta.fill(msg); await ta.press('Enter');
   const reply = `pong from mock-e2e: ${msg}`;
-  await page.getByText(new RegExp(esc(reply))).first().waitFor({ timeout: 180000 });
-  // The 0.2.26 notice came with the session start, next to the first reply: leave it time to show.
-  await page.waitForTimeout(6000);
-  R.chats.push({ k, msg, reply, url: page.url().replace(/^https?:\/\/[^/]+/, '') });
+  try {
+    await page.getByText(new RegExp(esc(reply))).first().waitFor({ timeout: 180000 });
+    // The 0.2.26 notice came with the session start, next to the first reply: leave it time to show.
+    await page.waitForTimeout(6000);
+  } finally {
+    R.chats.push({ k, msg, reply, warningShot: await stopWatch(), url: page.url().replace(/^https?:\/\/[^/]+/, '') });
+  }
   return { msg, reply };
 }
 
@@ -133,29 +169,33 @@ try {
     await dialog.waitFor({ timeout: 30000 });
     const tabs = (await dialog.locator('nav.settings-section-tabs button, .settings-section-tab').allTextContents()).map(s => s.trim()).filter(Boolean);
     const res = { tabs: [...new Set(tabs)], opened: {} };
-    for (const want of ['Omnigent', 'Agent Connect', 'AI 帳號']) {
+    // What each tab shows when it has rendered: the native kit draws Omnigent and Agent Connect in the dialog itself,
+    // the Podman/HA builds in an iframe; AI 帳號 is an iframe everywhere. Look in the dialog and in every frame.
+    const marks = { 'Omnigent': /Omnigent 連線|插件版本|Omnigent connection|Plugin version/i, 'Agent Connect': /服務狀態|Agent Connect 服務|AGENT CONNECT|Service status/i,
+      'AI 帳號': /Claude Code/ };
+    const framePaths = { 'Omnigent': /\/omnigent/, 'Agent Connect': /\/paseo/, 'AI 帳號': /ai-accounts/ };
+    for (const want of Object.keys(marks)) {
       const tab = dialog.getByRole('button', { name: want, exact: true }).first();
       if (!(await tab.count())) { res.opened[want] = { present: false }; continue; }
       await tab.click();
-      const frame = dialog.locator(`iframe[title="${want}"]`).first();
-      let iframe = false, notice = null;
-      try { await frame.waitFor({ timeout: 30000 }); iframe = true; } catch {}
-      await page.waitForTimeout(4000);
-      if (iframe) {
-        const handle = await frame.elementHandle(); const f = handle && await handle.contentFrame();
-        if (f) {
-          notice = await f.locator('#notice').first().textContent({ timeout: 15000 }).catch(() => null);
-          const body = await f.locator('body').innerText({ timeout: 10000 }).catch(() => '');
-          res.opened[want] = { present: true, iframe, notice: notice && notice.trim().slice(0, 120), bodyChars: body.length,
-            frameUrl: f.url().replace(/^https?:\/\/[^/]+/, ''), shot: await shot(`settings-${want.replace(/\W+/g, '-')}`) };
-          continue;
+      let where = null, chars = 0;
+      for (let i = 0; i < 60 && !where; i++) {
+        await page.waitForTimeout(500);
+        const own = await dialog.innerText({ timeout: 5000 }).catch(() => '');
+        if (marks[want].test(own.replace(/^[\s\S]*?AI 帳號/, ''))) { where = 'dialog'; chars = own.length; break; }
+        for (const f of page.frames()) {
+          if (f === page.mainFrame()) continue;
+          const t = await f.locator('body').innerText({ timeout: 2000 }).catch(() => '');
+          const fp = f.url().replace(/^https?:\/\/[^/]+/, '');
+          if (marks[want].test(t) || (framePaths[want].test(fp) && t.trim().length > 20)) { where = `iframe ${fp}`; chars = t.length; break; }
         }
       }
-      res.opened[want] = { present: true, iframe, shot: await shot(`settings-${want.replace(/\W+/g, '-')}`) };
+      await page.waitForTimeout(1500);
+      res.opened[want] = { present: true, rendered: !!where, where, chars, shot: await shot(`settings-${want.replace(/\W+/g, '-')}`) };
     }
     R.settingsTabs = res;
     await page.keyboard.press('Escape').catch(() => {});
-    const missing = ['Omnigent', 'Agent Connect', 'AI 帳號'].filter(w => !res.opened[w]?.present || !res.opened[w]?.iframe || !(res.opened[w]?.bodyChars > 0));
+    const missing = Object.keys(marks).filter(w => !res.opened[w]?.rendered);
     if (missing.length) throw new Error(`settings tabs that did not render: ${missing.join(', ')} (tabs: ${res.tabs.join(', ')})`);
     return res;
   }) && ok;
@@ -167,7 +207,8 @@ try {
   ok = false; R.fatal = String(e.message || e).slice(0, 400); log(`FATAL ${R.fatal}`);
 } finally {
   R.finishedAt = new Date().toISOString();
-  R.domWarningHits = R.domScans.reduce((a, s) => a + s.textHits.length + s.htmlHits.length, 0);
+  R.observerHits = await page.evaluate(() => window.__e2eWarn || []).catch(() => R.observerHits || []);
+  R.domWarningHits = R.domScans.reduce((a, s) => a + s.textHits.length + s.htmlHits.length, 0) + (R.observerHits || []).length;
   R.allStepsOk = ok && Object.values(R.steps).every(s => s.ok);
   save();
   await browser.close().catch(() => {});
