@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
+  change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
+  restarted again and again by systemd in that time (new settings that make the app exit right after it starts)
+  now counts as a failed run and is rolled back (2.0.7 could not see it). A run that restarts units therefore takes
+  about 15 seconds longer. The settings page no longer lists units this host does not have, or oneshot jobs a
+  timer runs, as "waiting for a restart". Coming from 2.0.5, this also brings 2.0.6-2.0.7: first-install fields stay protected when the install
+  markers cannot be confirmed (2.0.6), `podman secret create` leaves out `--replace` for a missing secret
+  (podman 4.9.3 refuses it), and a failed settings run puts the changed env keys back and applies them again
+  (page: 已回退) (2.0.7). Requires a Cockpit that binds replays for engine 2.0.8
+  (`BOUND_REPLAY_ENGINES`): update Cockpit first. The image is unchanged.
+
 ## 0.25.0-r2
 
 - **Agent Connect 0.1.29 → 0.1.30 and Omnigent plugin 0.3.44 → 0.3.45**, the
