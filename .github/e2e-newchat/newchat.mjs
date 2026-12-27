@@ -170,7 +170,8 @@ try {
     const tabs = (await dialog.locator('nav.settings-section-tabs button, .settings-section-tab').allTextContents()).map(s => s.trim()).filter(Boolean);
     const res = { tabs: [...new Set(tabs)], opened: {} };
     // What each tab shows when it has rendered: the native kit draws Omnigent and Agent Connect in the dialog itself,
-    // the Podman/HA builds in an iframe; AI 帳號 is an iframe everywhere. Look in the dialog and in every frame.
+    // the Podman/HA builds in an iframe; AI 帳號 is an iframe everywhere. Look in the dialog, and in the tab's own frame
+    // (by its path: frames of tabs opened before stay in the page).
     const marks = { 'Omnigent': /Omnigent 連線|插件版本|Omnigent connection|Plugin version/i, 'Agent Connect': /服務狀態|Agent Connect 服務|AGENT CONNECT|Service status/i,
       'AI 帳號': /Claude Code/ };
     const framePaths = { 'Omnigent': /\/omnigent/, 'Agent Connect': /\/paseo/, 'AI 帳號': /ai-accounts/ };
@@ -187,7 +188,7 @@ try {
           if (f === page.mainFrame()) continue;
           const t = await f.locator('body').innerText({ timeout: 2000 }).catch(() => '');
           const fp = f.url().replace(/^https?:\/\/[^/]+/, '');
-          if (marks[want].test(t) || (framePaths[want].test(fp) && t.trim().length > 20)) { where = `iframe ${fp}`; chars = t.length; break; }
+          if (framePaths[want].test(fp) && t.trim().length > 20 && (want !== 'AI 帳號' || marks[want].test(t))) { where = `iframe ${fp}`; chars = t.length; break; }
         }
       }
       await page.waitForTimeout(1500);
