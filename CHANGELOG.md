@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Prep only, not released (the owner has not decided):** Pi Web 0.25.0 -> **0.26.1** (commit `5e5d582f`, Next
+  16.5.1, Pi SDK 1.12.0). The source patches are now two: `pi-web-0.26.1-deps.patch` (same overrides; package.json
+  and lock taken from the combined adapter of Native prep/piweb-0261) and `pi-web-0.26.1-settings-tabs.patch`
+  (re-ported onto the new phone Back handling in SettingsPanel.tsx). `pi-web-0.25.0-preview-symlink-rotation.patch`
+  is retired: upstream #2381 deleted its own rotation and now starts Next through `bin/next-server.js`, which drops
+  the `x-prerender-revalidate` header, so no preview ID skips the password and Host/Origin checks.
+  `prepare-preview.mjs` still writes fresh preview secrets at every start, as a second layer. Upstream #2328 refuses
+  same-site and cross-site browser API requests. New image checks: every preview ID (current, build-time, published,
+  previous) is refused; same-origin pages and API through the pi-connect gateway answer and same-site/cross-site get
+  403 (`tests/same-origin-image-probe.mjs`); a new chat logs no extension warning ("Host-provided extension
+  packages"). No image revision or quadlet tag change.
+
 - Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
   change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
   restarted again and again by systemd in that time (new settings that make the app exit right after it starts)

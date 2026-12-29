@@ -113,20 +113,21 @@ RUN apt-get update \
 #     — but it is the first thing to suspect if a future proxy change breaks.
 #   - PI_WEB_PASSWORD now enables built-in Basic Auth (username "pi").
 #     Unused in this deployment; nginx and the network boundary are the control.
-# Pi Web 0.25.0 is built from its pinned source commit with three source patches, applied in the order
-# patches/pi-web-source/build-pins.json lists them, each checked against its sha256 first. The patch set is
-# shared byte for byte with the PaaS k3s image and the HA add-on:
-#   pi-web-0.25.0-deps.patch                     dependency overrides (lock = Native 0.3.50) and the build ID
-#   pi-web-0.25.0-preview-symlink-rotation.patch the launcher rotates the preview-mode secrets (the
-#       x-prerender-revalidate proxy bypass) in .next/prerender-manifest.json and .next/server/preview-props.json
-#       on every start. Both are links into the private /tmp/pi-web-preview (prepared by pi-web-start.sh), and
-#       .next stays root-owned, so it writes through the links; upstream's own rotation would put its temp file
-#       in .next and refuse to start. The build fails if either file is absent, rather than ship an unrotated ID.
-#   pi-web-0.25.0-settings-tabs.patch            Settings -> Omnigent, Agent Connect and AI 帳號 tabs
+# Pi Web 0.26.1 is built from its pinned source commit with two source patches, applied in the order
+# patches/pi-web-source/build-pins.json lists them, each checked against its sha256 first:
+#   pi-web-0.26.1-deps.patch                     dependency overrides (package.json/lock = the combined adapter
+#       of Native prep/piweb-0261, PR #51) and the build ID
+#   pi-web-0.26.1-settings-tabs.patch            Settings -> Omnigent, Agent Connect and AI 帳號 tabs
+# The 0.25.0 preview-symlink-rotation patch is retired: Pi Web 0.26.1 (#2381) deleted bin/rotate-preview-secrets.js.
+# Its bin/pi-web.js now starts Next through bin/next-server.js, which drops the x-prerender-revalidate header on
+# every request, so the preview-mode id (public: it is in every published build) no longer skips proxy.ts. The image
+# still keeps both secrets files as links into the private /tmp/pi-web-preview, and prepare-preview.mjs (run by
+# pi-web-start.sh) now gives them fresh secrets at every start: a second layer, in case Next is ever started without
+# the launcher. The build fails if either file is absent.
 # /opt/piweb/bin/pi-web is patches/pi-web-wrapper.sh, not upstream's bin link: `pi-web update` (new in 0.25)
 # would fetch an unpatched Pi Web from npm, so it is refused, and PI_WEB_SKIP_VERSION_CHECK=1 is the default.
-ARG PI_WEB_VERSION=0.25.0
-ARG PI_WEB_SOURCE_COMMIT=167d493f94a52682f70fe63bbc918cd8792886b7
+ARG PI_WEB_VERSION=0.26.1
+ARG PI_WEB_SOURCE_COMMIT=5e5d582f24409adcbe4f81cdb22e485f3bc66696
 COPY patches/pi-web-source/ /opt/pi-web-source/
 COPY patches/ /opt/patches/
 RUN set -euo pipefail; \
@@ -147,7 +148,7 @@ RUN set -euo pipefail; \
     git -C "$ROOT" checkout --detach "$PINNED_SOURCE_COMMIT"; \
     test "$(git -C "$ROOT" rev-parse HEAD)" = "$PINNED_SOURCE_COMMIT"; \
     mapfile -t PATCHES < <(node -e 'for (const p of require(process.argv[1]).sourcePatches) console.log(p.sha256 + "  /opt/" + p.patch)' "$PINS"); \
-    test "${#PATCHES[@]}" -eq 3; \
+    test "${#PATCHES[@]}" -eq 2; \
     for line in "${PATCHES[@]}"; do \
       printf '%s\n' "$line" | sha256sum -c -; \
       git -C "$ROOT" apply "${line#*  }"; \
@@ -171,17 +172,19 @@ RUN set -euo pipefail; \
     mv "$ROOT/.next/server/preview-props.json" "$ROOT/.next/server/preview-props.image.json"; \
     ln -s /tmp/pi-web-preview/preview-props.json "$ROOT/.next/server/preview-props.json"; \
     ln -s "$ROOT" "$RUNTIME_ROOT"; \
+    test -f "$ROOT/bin/next-server.js"; grep -q 'delete request.headers\["x-prerender-revalidate"\]' "$ROOT/bin/next-server.js"; \
+    grep -q 'next-server.js' "$ROOT/bin/pi-web.js"; test ! -e "$ROOT/bin/rotate-preview-secrets.js"; \
     install -m 0755 /opt/patches/pi-web-wrapper.sh /opt/piweb/bin/pi-web; \
     test "$(/opt/piweb/bin/pi-web --version)" = "$PI_WEB_VERSION"; \
     if /opt/piweb/bin/pi-web update --check; then echo "pi-web update must be refused" >&2; exit 1; fi; \
     rm -rf /tmp/npm-cache
 
-# Pi Web 0.25.0 depends on pi-codemode 1.11.0 directly and SDK 1.11 no longer
+# Pi Web 0.26.1 depends on pi-codemode 1.12.0 directly (0.25.0: 1.11.0) and SDK 1.11+ no longer
 # imports MCP_TYPESCRIPT_PREAMBLE, so the nested pi-codemode 1.1.0 pin of 0.12.0
 # is gone. Fail the build if an older copy comes back next to the SDK.
 RUN set -euo pipefail; \
     test ! -e /opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-codemode; \
-    node -e 'const p=require(process.argv[1]); if(!/^1\.11\./.test(p.version))process.exit(1)' /opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-codemode/package.json
+    node -e 'const p=require(process.argv[1]); if(!/^1\.12\./.test(p.version))process.exit(1)' /opt/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-codemode/package.json
 
 # Lock-pinned defaults for fresh installs. Keep each CLI in a separate image
 # layer; the combined install produced a 377 MiB blob that failed on a slow
@@ -520,7 +523,7 @@ RUN CHECK_HOME="$(mktemp -d)" \
 
 ARG BUILD_VERSION=dev
 ARG BUILD_REF=unknown
-ARG PI_WEB_VERSION=0.25.0
+ARG PI_WEB_VERSION=0.26.1
 
 ENV PI_AGENT_IMAGE_VERSION=${BUILD_VERSION} \
     PI_WEB_VERSION=${PI_WEB_VERSION} \
