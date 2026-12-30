@@ -1,5 +1,5 @@
-# Real host upgrade from each supported old side (tests/upgrade-host.sh), Pi Web 0.12.0 to 0.25.0:
-#   r16  the previous release (slim image, the default of a new r16 host), and r15 (full image,
+# Real host upgrade from each supported old side (tests/upgrade-host.sh), Pi Web 0.12.0 to 0.26.1:
+#   r16  the last Pi Web 0.12.0 release (slim image, the default of a new r16 host), and r15 (full image,
 #        same shared Runtime): install the published release with its own scripts/install.sh,
 #        a backup with its own scripts/backup.sh (old .tar; r16 with --full), this checkout's
 #        scripts/upgrade.sh (plain switch, hot backup in the .tar.gz format), this checkout's

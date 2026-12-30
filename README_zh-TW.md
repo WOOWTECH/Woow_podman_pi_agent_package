@@ -2,7 +2,7 @@
 
 [![Podman](https://img.shields.io/badge/Podman-%E2%89%A54.9%20rootless-892CA0)](https://podman.io)
 [![Quadlet](https://img.shields.io/badge/units-Quadlet%20%2B%20systemd-orange)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
-[![pi-web](https://img.shields.io/badge/pi--web-0.25.0-blue)](https://www.npmjs.com/package/@agegr/pi-web)
+[![pi-web](https://img.shields.io/badge/pi--web-0.26.1-blue)](https://www.npmjs.com/package/@agegr/pi-web)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [English](README.md) · **繁體中文**
@@ -19,7 +19,7 @@
 | | |
 |---|---|
 | **Loopback 端點** | Podman 主機上的 `http://127.0.0.1:30141` — 沒有驗證，只給同機 reverse proxy 使用 |
-| **Agent** | `@earendil-works/pi-coding-agent` 1.11.0，由 pi-web 0.25.0 以函式庫方式載入（沒有獨立 daemon） |
+| **Agent** | `@earendil-works/pi-coding-agent` 1.12.0，由 pi-web 0.26.1 以函式庫方式載入（沒有獨立 daemon） |
 | **瀏覽器終端機** | `/api/terminal`（node-pty，`SHELL=/bin/bash`）— 容器內的 login shell |
 | **CLI** | 容器內 `PATH` 上有 `pi` — `podman exec -it pi-web pi` 即可操作 TUI |
 | **持久化** | 單一具名 volume `pi-agent-data`，存放 sessions、skills、設定與 `$HOME` |
@@ -47,7 +47,7 @@
 ---
 
 ## 安裝
-**映像修訂版 0.25.0-r2** 內建正式版 Agent Connect 0.1.30 與 Omnigent 外掛 0.3.45：Agent Connect 改成只把 Pi SDK 列在 peerDependencies，Pi Web 0.25 不再在每個新對話開頭顯示外掛警告（「Host-provided extension packages …」），映像驗收也要求外掛警告為 0。其餘與 0.25.0-r1 相同。**映像修訂版 0.25.0-r1** 把 Pi Web 從 0.12.0 升到 **0.25.0**（Next 16.5.1、Pi SDK 1.11.0），從固定的原始碼 commit 建置，修補檔與 PaaS 映像、HA 外掛逐位元組相同：設定頁的 Omnigent、Agent Connect、AI 帳號三個分頁改成原始碼補丁；預覽密鑰每次啟動都透過連結寫進私有執行目錄；0.25 新增的 `pi-web update` 在容器裡會被拒絕（它會從 npm 裝一份沒有修補的 Pi Web），「有新版本」提示也關掉（`PI_WEB_SKIP_VERSION_CHECK=1`）。映像另內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。內建 Agent Connect 0.1.30 與 Omnigent 外掛 0.3.45；Agent Connect 的語音聽寫預設關閉，打開方式見 [docs/agent-connect.md](docs/agent-connect.md)。新安裝改用精簡映像（不含影片工具；`PI_VIDEO_TOOLS=true` 可打開）；備份不再包含語音模型、快取等可重新下載的資料（還原同時接受新的 `.tar.gz` 與舊的 `.tar`）；語音聽寫關閉時可用 `scripts/prune-speech-models.sh` 清掉舊的語音模型檔。
+**映像修訂版 0.26.1-r1** 把 Pi Web 從 0.25.0 升到 **0.26.1**（commit `5e5d582f`、Next 16.5.1、Pi SDK 1.12.0），從固定的原始碼 commit 建置，原始碼補丁剩兩個（`pi-web-0.26.1-deps.patch`、`pi-web-0.26.1-settings-tabs.patch`）。上游 0.26.1（#2381）拿掉了自己的預覽密鑰輪替，改由 `bin/next-server.js` 啟動 Next，它會丟掉 `x-prerender-revalidate` 標頭，預覽模式 ID 不再能略過密碼與 Host／Origin 檢查；映像的輪替補丁因此退休，`prepare-preview.mjs` 仍在每次啟動時寫入新的預覽密鑰，當作第二層。上游 #2328 會拒絕同站（same-site）與跨站的瀏覽器 API 請求（403）；經 pi-connect 閘道的同來源頁面與 API 照常可用。Agent Connect 0.1.30、Omnigent 外掛 0.3.45、共用 Runtime 0.1.6 與內建 CLI 都與 0.25.0-r2 相同，新對話仍不會出現外掛警告。**映像修訂版 0.25.0-r2** 內建正式版 Agent Connect 0.1.30 與 Omnigent 外掛 0.3.45：Agent Connect 改成只把 Pi SDK 列在 peerDependencies，Pi Web 0.25 不再在每個新對話開頭顯示外掛警告（「Host-provided extension packages …」），映像驗收也要求外掛警告為 0。其餘與 0.25.0-r1 相同。**映像修訂版 0.25.0-r1** 把 Pi Web 從 0.12.0 升到 **0.25.0**（Next 16.5.1、Pi SDK 1.11.0），從固定的原始碼 commit 建置，修補檔與 PaaS 映像、HA 外掛逐位元組相同：設定頁的 Omnigent、Agent Connect、AI 帳號三個分頁改成原始碼補丁；預覽密鑰每次啟動都透過連結寫進私有執行目錄；0.25 新增的 `pi-web update` 在容器裡會被拒絕（它會從 npm 裝一份沒有修補的 Pi Web），「有新版本」提示也關掉（`PI_WEB_SKIP_VERSION_CHECK=1`）。映像另內含 Claude Code 2.1.296、Codex 0.162.1 與 Omnigent CLI（`omni`，omnigent 0.16.0），並修復 ChatGPT OAuth 安裝識別碼。內建正式共用 Runtime 0.1.6（與 PaaS、HA 相同），讓 Pi Web 安裝的 skills、全域 MCP（Claude Code、Codex 改透過單一 `pi_shared_runtime` 橋接項目使用，工具名稱因此改變）、主機共用記憶與工作區檔案供 Pi、Claude Code、Codex 共用（[docs/shared-agent-state.md](docs/shared-agent-state.md)）；Pi plugin／extension 保持只由 Pi 使用。帳號授權仍由使用者自行完成：在「設定 → AI 帳號」（[docs/ai-accounts.md](docs/ai-accounts.md)：Claude Code／Codex 可存多個登入、一鍵切換）或終端機登入。外掛快取改為每個工作資料夾各一份，在對話與設定之間切換不再重新載入所有外掛。持久 HOME 的 `.local/bin` 個人版本優先使用。內建 Agent Connect 0.1.30 與 Omnigent 外掛 0.3.45；Agent Connect 的語音聽寫預設關閉，打開方式見 [docs/agent-connect.md](docs/agent-connect.md)。新安裝改用精簡映像（不含影片工具；`PI_VIDEO_TOOLS=true` 可打開）；備份不再包含語音模型、快取等可重新下載的資料（還原同時接受新的 `.tar.gz` 與舊的 `.tar`）；語音聽寫關閉時可用 `scripts/prune-speech-models.sh` 清掉舊的語音模型檔。
 
 
 需要 rootless Podman ≥ 4.9（Quadlet keep-id；已在 Ubuntu 24.04 的 4.9.3 測試），以擁有這些容器的帳號執行。不要用 `sudo`。
@@ -77,9 +77,9 @@ cd Woow_podman_pi_agent_package
 | `--no-start` | 安裝 unit 並 `daemon-reload`，但不啟動也不重啟 |
 | `--dry-run` | 只計算、驗證並報告會變更什麼，不動任何東西 |
 
-Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.25.0-r2`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
+Tag 是 `<pi-web 版本>-r<套件修訂號>`（目前是 `0.26.1-r1`），釘在 `quadlet/pi-web.container`；`Pull=never`，因為 `install.sh` 用的是主機自己建置的映像。
 
-推送與 quadlet 映像 tag 相同的 git tag（例如 `0.25.0-r2`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
+推送與 quadlet 映像 tag 相同的 git tag（例如 `0.26.1-r1`）時，`.github/workflows/publish.yml` 也會把 arm64 的 host-control 映像發佈為 `ghcr.io/woowtech/woow-podman-pi-agent-host`：`<tag>` 是完整版，`<tag>-slim` 是 `PI_VIDEO_TOOLS=false` 版。每個 release 的說明記有兩者的 arm64 manifest digest；請依 digest 拉取，不要依 tag。已發佈的 tag 不會覆寫：映像有改就升 `-rN`。Base 映像不發佈。
 
 0.12.0-r16 起新安裝預設使用**精簡映像**（不含影片工具）。要打開影片工具：在 `~/.config/pi-agent/pi-agent.env` 設 `PI_VIDEO_TOOLS=true` 再執行一次 `./scripts/install.sh`（或在 Cockpit 設定頁打開「影片工具」），會建完整映像並重新啟動 pi-web，首次啟動時在背景下載約 720MB 影片工具到資料卷。**UI 全程可用。** r16 以前安裝的主機沿用 env 檔裡原本的值（舊範例是 `true`），升級不會拿掉它的影片工具。
 
@@ -114,9 +114,9 @@ Unit 裡所有跟帳號有關的路徑都用 systemd specifier：`%h` 是家目�
 
 安裝程式在啟動、健康檢查及基本功能測試通過後才更新 Cockpit 的來源目錄。使用 `--no-start` 時，會在 systemd 重新載入成功後記錄來源，尚未驗證服務健康。升級失敗會嘗試還原單元、安裝清單、待重啟紀錄、目錄指標及提交記錄。升級前與回復重啟前都會核對原先執行中的映像 ID，回復後再次核對實際執行的映像。若無法確認，請保留現場並人工檢查。除了下面第一次共用 Runtime 遷移以外，資料卷不會自動還原。重試前請核對現役服務與備份，回復若失敗須人工處理。
 
-從 0.25.0-r1 升級只是換映像（Pi Web 與共用 Runtime 相同，只換內建的 Agent Connect／Omnigent 外掛）；要退回時，在舊映像還在時從保留的 0.25.0-r1 目錄執行 `./scripts/install.sh`。
+從 0.25.0-r2 或 0.25.0-r1 升級（共用 Runtime 同為 0.1.6）只是換映像，Pi Web 從 0.25.0 換成 0.26.1：不做冷備份、不遷移，預設的熱備份照常執行。兩個版本直接沿用同一個資料卷。要退回時，在舊映像還在時，從保留的 0.25.0-r2（或 r1）目錄（例如 `git worktree add ../pi-agent-0.25.0-r2 0.25.0-r2`）執行 `./scripts/install.sh`。CI 會在真實的 rootless Podman 主機上測這兩個舊版（`upgrade-host` 的 `0.25.0-r2-to-candidate`、`0.25.0-r1-to-candidate`）：非預設設定、Claude Code／Codex 的終端機登入與 daemon 識別在升級與退回後都保留，並在舊版、候選版、退回後的舊版各核對一次 Pi Web 版本與 build（「AI 帳號」已存的項目也在同一個資料卷，但這裡沒有檢查）。
 
-從 0.12.0-r16、r15 或 r14 升級（共用 Runtime 同為 0.1.6）只是換映像，Pi Web 從 0.12.0 換成 0.25.0：不做冷備份、不遷移，預設的熱備份照常執行（新的 `.tar.gz` 格式，見[備份與還原](#備份與還原)）。對話與設定兩個版本都讀得到（對話格式沒變；Pi Web 0.25 會多寫 `pi-web-run/` 和幾個設定鍵，0.12 會忽略）。要退回時，在舊映像還在時，從保留的舊目錄（例如 `git worktree add ../pi-agent-r16 0.12.0-r16`）執行 `./scripts/install.sh`：它會沿用同一個資料卷，期間寫入的內容都在。CI 會在真實的 rootless Podman 主機上測這兩條路（`upgrade-host` 的 `r16-to-candidate` 用精簡映像、`r15-to-candidate` 用完整映像），也測從新的 `.tar.gz` 和舊版 `.tar` 還原。
+從 0.12.0-r16、r15 或 r14 升級（共用 Runtime 同為 0.1.6）只是換映像，Pi Web 從 0.12.0 換成 0.26.1：不做冷備份、不遷移，預設的熱備份照常執行（新的 `.tar.gz` 格式，見[備份與還原](#備份與還原)）。對話與設定兩個版本都讀得到（對話格式沒變；Pi Web 0.25 會多寫 `pi-web-run/` 和幾個設定鍵，0.12 會忽略）。要退回時，在舊映像還在時，從保留的舊目錄（例如 `git worktree add ../pi-agent-r16 0.12.0-r16`）執行 `./scripts/install.sh`：它會沿用同一個資料卷，期間寫入的內容都在。CI 會在真實的 rootless Podman 主機上測這兩條路（`upgrade-host` 的 `r16-to-candidate` 用精簡映像、`r15-to-candidate` 用完整映像），也測從新的 `.tar.gz` 和舊版 `.tar` 還原。
 
 #### 第一次升級到共用 Runtime（0.12.0-r13 或更舊 → r14 或更新）
 
@@ -208,7 +208,7 @@ cd Woow_podman_pi_agent_package && git pull
 ./scripts/install.sh                # 接管舊 unit、保留副本、pi-web 重啟一次
 ```
 
-舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.25.0-r2`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
+舊檔在被覆蓋前會複製到 `~/.local/state/woow-quadlet/pi-agent/`（`replaced/`、`adopted/`）。掛載、環境變數、網路、volume 與連接埠都不變；只有映像 tag 改變（`:latest` → `:0.26.1-r1`），auto-update label 拿掉。要回滾就把舊檔複製回去，再執行 `systemctl --user daemon-reload && systemctl --user restart pi-web.service`；舊的 `:latest` 映像還在。
 
 ---
 
@@ -226,7 +226,7 @@ cd Woow_podman_pi_agent_package && git pull
 ## 目錄結構
 
 ```
-Containerfile              debian:bookworm-slim + Node 22 + pi-web 0.25.0（從原始碼建置），多階段編譯 node-pty
+Containerfile              debian:bookworm-slim + Node 22 + pi-web 0.26.1（從原始碼建置），多階段編譯 node-pty
 Containerfile.host-control host-control 層（podman + systemd client），疊在本機 base 上
 config/pi-agent.env.example   每台主機的設定，安裝到 ~/.config/pi-agent/pi-agent.env
 config/settings.json       Cockpit 設定頁的欄位與維護動作（應用設定協定 v2）
@@ -239,7 +239,7 @@ systemd/
   pi-web-health.service    oneshot：podman healthcheck run pi-web
   pi-web-health.timer      每 30s（Podman 自己的健康檢查 timer 沒註冊的主機需要它）
 patches/
-  pi-web-source/           Pi Web 0.25.0 原始碼補丁與 build-pins.json（與 PaaS、HA 共用）
+  pi-web-source/           Pi Web 0.26.1 原始碼補丁與 build-pins.json（與 PaaS、HA 共用）
   pi-web-wrapper.sh        /usr/local/bin/pi-web：拒絕 `pi-web update`、不顯示新版本提示
   fix-extension-cache-per-cwd.mjs   外掛快取每個工作資料夾各一份（SDK 1.11）
   fix-unicode-space-paths.mjs   CJK 路徑修補（SDK 1.11 上游已修；遇到不認得的寫法就失敗）

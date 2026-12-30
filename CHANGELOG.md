@@ -1,20 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.26.1-r1
 
-- **Prep only, not released (the owner has not decided):** Pi Web 0.25.0 -> **0.26.1** (commit `5e5d582f`, Next
-  16.5.1, Pi SDK 1.12.0). The source patches are now two: `pi-web-0.26.1-deps.patch` (same overrides; package.json
-  and lock taken from the combined adapter of Native prep/piweb-0261) and `pi-web-0.26.1-settings-tabs.patch`
-  (re-ported onto the new phone Back handling in SettingsPanel.tsx). `pi-web-0.25.0-preview-symlink-rotation.patch`
-  is retired: upstream #2381 deleted its own rotation and now starts Next through `bin/next-server.js`, which drops
-  the `x-prerender-revalidate` header, so no preview ID skips the password and Host/Origin checks.
-  `prepare-preview.mjs` still writes fresh preview secrets at every start, as a second layer. Upstream #2328 refuses
-  same-site and cross-site browser API requests. New image checks: every preview ID (current, build-time, published,
-  previous) is refused; same-origin pages and API through the pi-connect gateway answer and same-site/cross-site get
-  403 (`tests/same-origin-image-probe.mjs`); a new chat logs no extension warning ("Host-provided extension
-  packages"). The quadlet image tag follows the Pi Web version (`0.26.1-r1`; the dry-run and host-profile
-  checks require it); no git tag is pushed, so nothing is published.
+Not released yet: merging, the git tag (which publishes the GHCR image) and the GitHub Release wait for the owner.
+尚未發布：合併、推 tag（會發佈 GHCR 映像）與 GitHub Release 都等負責人決定。
 
+- **Pi Web 0.25.0 → 0.26.1** (`agegr/pi-web` v0.26.1 = commit `5e5d582f`, Next 16.5.1, Pi SDK 1.12.0); the image tag
+  follows the Pi Web version, `0.26.1-r1`. The source patches are now two, checked by SHA-256 in
+  `patches/pi-web-source/build-pins.json`:
+  - `pi-web-0.26.1-deps.patch` (`564405ef…`): the same overrides; package.json and lock taken from the combined
+    adapter of Native prep/piweb-0261 (PR #51); build ID `woow-pi-web-0.26.1-c1`.
+  - `pi-web-0.26.1-settings-tabs.patch` (`444bbd52…`): the Omnigent, Agent Connect and AI 帳號 tabs, re-ported onto
+    the new phone Back handling in SettingsPanel.tsx.
+  - `pi-web-0.25.0-preview-symlink-rotation.patch` is retired: upstream #2381 deleted its own rotation and starts
+    Next through `bin/next-server.js`, which drops the `x-prerender-revalidate` header, so no preview ID skips the
+    password and Host/Origin checks (the build greps for it). `prepare-preview.mjs` still writes fresh preview
+    secrets at every start, as a second layer; if it cannot, Pi Web refuses to start.
+  - Upstream #2328 refuses same-site and cross-site browser API requests (403). Same-origin pages and API through
+    the pi-connect gateway answer as before; the gateway refuses a foreign Origin itself ("Untrusted request").
+  Agent Connect 0.1.30, Omnigent plugin 0.3.45, shared Runtime 0.1.6, Claude Code, Codex and the Omnigent CLI are as
+  in 0.25.0-r2. The patch set is the same bytes as the HA add-on's Pi Web 0.26.1 branch; Podman, HA and PaaS are
+  meant to move to 0.26.1 together.
+  Pi Web 從 0.25.0 升到 0.26.1，映像版號 `0.26.1-r1`；原始碼補丁剩兩個，預覽密鑰輪替補丁因上游已改由 `next-server.js` 丟掉 `x-prerender-revalidate` 而退休，`prepare-preview.mjs` 仍每次啟動換密鑰當第二層。外掛、CLI、共用 Runtime 不變。
+- New image checks: every preview ID (current, build-time, published, previous) is refused; same-origin pages and
+  API through the gateway answer and same-site/cross-site get 403, and a foreign Origin is refused by the gateway
+  (`tests/same-origin-image-probe.mjs`); a new chat logs no extension warning ("Host-provided extension packages").
+  映像驗收新增：所有預覽 ID 都被拒；同來源頁面與 API 正常、同站／跨站 403、外來 Origin 由閘道擋下；新對話沒有外掛警告。
+- Upgrading from 0.25.0-r2 or 0.25.0-r1 is a plain image switch (same shared Runtime, no migration; the default hot
+  backup still runs); going back is the old checkout's `scripts/install.sh` on the same volume while its image is
+  present. CI `upgrade-host` now runs 0.25.0-r2 and 0.25.0-r1 to this version and back (settings, Claude Code /
+  Codex logins and the daemon identity kept; the served Pi Web version and build checked on each side), besides
+  r16, r15 and r13. The image is rebuilt on the host for the new tag and pi-web restarts once.
+  從 0.25.0-r2／r1 升級只是換映像；退回時用舊目錄的 `install.sh`。CI 的 upgrade-host 新增 0.25.0-r2、0.25.0-r1 兩條路線（含退回）。主機會依新版號重建映像，pi-web 會重啟一次。
 - Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
   change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
   restarted again and again by systemd in that time (new settings that make the app exit right after it starts)
