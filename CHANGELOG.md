@@ -32,6 +32,10 @@ Not released yet: merging, the git tag (which publishes the GHCR image) and the 
   Codex logins and the daemon identity kept; the served Pi Web version and build checked on each side), besides
   r16, r15 and r13. The image is rebuilt on the host for the new tag and pi-web restarts once.
   從 0.25.0-r2／r1 升級只是換映像；退回時用舊目錄的 `install.sh`。CI 的 upgrade-host 新增 0.25.0-r2、0.25.0-r1 兩條路線（含退回）。主機會依新版號重建映像，pi-web 會重啟一次。
+- The Settings → Omnigent footnote ("Pi Web 版本為 0.26.1") and the `pi-omnigent install-ui`/`launch-web` refusal messages
+  name 0.26.1 (they still said 0.25.0); `tests/pi-web-version-text.test.mjs` (ported from the HA add-on, run by the
+  agent-connect workflow) keeps them on the version in `build-pins.json`.
+  設定 → Omnigent 頁尾與 `pi-omnigent` 拒絕訊息改成 0.26.1（原本還寫 0.25.0），並新增測試讓它們跟著 build-pins 的版本。
 - Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
   change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
   restarted again and again by systemd in that time (new settings that make the app exit right after it starts)

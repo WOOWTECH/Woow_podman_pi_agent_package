@@ -15,7 +15,7 @@
 #      the default of a new r16 host), so the candidate is the slim image too; r15's example
 #      says PI_VIDEO_TOOLS=true and keeps the full variant on both sides.
 #   2. scripts/upgrade.sh to this checkout: a plain image switch (no stopped-volume backup,
-#      no Runtime migration, Pi Web 0.12.0 -> 0.25.0), its hot backup in the .tar.gz format without the
+#      no Runtime migration, Pi Web 0.12.0 -> 0.26.1), its hot backup in the .tar.gz format without the
 #      regenerable data (sizes logged next to the old .tar), every write kept, legacy MCP
 #      through the bridge, wrappers, Agent Connect (running since the old install) back on
 #      this checkout's runtime revision with the daemon identity and credentials recorded
@@ -25,7 +25,7 @@
 #      identity; the regenerable data is absent after the new format and present after the
 #      old one, where scripts/prune-speech-models.sh then removes the leftover model
 #   3. writes on the candidate, then the old side's own scripts/install.sh (going back to Pi Web
-#      0.12.0 on the volume Pi Web 0.25.0 wrote): it serves the volume with every write, the
+#      0.12.0 on the volume Pi Web 0.26.1 wrote): it serves the volume with every write, the
 #      Runtime entries intact, Agent Connect on its revision
 #   4. scripts/upgrade.sh with PI_INSTALL_TEST_AFTER_START failing after the candidate
 #      served: the previous units come back and the old side restarts on the same volume
