@@ -7,8 +7,9 @@
 //     /ai-accounts, each ?embedded=1), and POST /api/agent/new {type:"ensure_session"} (a new chat, no prompt, so
 //     no provider is called);
 //   - a typed URL (Sec-Fetch-Site: none) still answers;
-//   - same-site and cross-site API requests get 403 from Pi Web, and a foreign Origin gets 403 from the gateway;
-//     the refused POST /api/agent/new never reaches the route.
+//   - same-site and cross-site API requests get 403 from Pi Web, and a foreign Origin gets 403 from the gateway
+//     (also with Sec-Fetch-Site same-origin or without it, which Pi Web would let through, so the body
+//     "Untrusted request" shows the gateway refused); the refused POST /api/agent/new never reaches the route.
 // It prints NEW_CHAT_SESSION=<id> for nonroot-image.sh, which then checks that the container log has no extension
 // warning for that new chat ("Host-provided extension packages …" is the one Pi Web 0.25.0-r1 showed).
 import assert from 'node:assert/strict';
@@ -85,6 +86,21 @@ for (const site of ['same-site', 'cross-site']) {
 for (const origin of ['http://127.0.0.1:30999', 'https://untrusted.invalid']) {
   assert.equal((await call('/api/home', { headers: { ...sameOriginApi, origin, 'sec-fetch-site': 'same-site' } })).status, 403, 'a foreign Origin is refused');
 }
+// Who refuses a foreign Origin: Pi Web lets Sec-Fetch-Site same-origin (or none at all) through, so with those headers
+// only the gateway's Origin check can say no, and its body is exactly "Untrusted request" (Pi Web says "Untrusted API request").
+const { 'sec-fetch-site': _site, ...noFetchSite } = sameOriginApi;
+for (const origin of ['http://127.0.0.1:30999', 'https://untrusted.invalid']) {
+  for (const [label, headers] of [['Sec-Fetch-Site same-origin', { ...sameOriginApi, origin }], ['no Sec-Fetch-Site', { ...noFetchSite, origin }]]) {
+    const home = await call('/api/home', { headers });
+    assert.equal(home.status, 403, `GET /api/home, foreign Origin, ${label}: refused (got ${home.status})`);
+    assert.equal(home.text, 'Untrusted request', `GET /api/home, foreign Origin, ${label}: refused by the gateway`);
+    const chat = await call('/api/agent/new', { method: 'POST', headers, body: { cwd, type: 'ensure_session' } });
+    assert.equal(chat.status, 403, `POST /api/agent/new, foreign Origin, ${label}: refused (got ${chat.status})`);
+    assert.equal(chat.text, 'Untrusted request', `POST /api/agent/new, foreign Origin, ${label}: refused by the gateway`);
+  }
+}
+// Control: the same requests with this origin pass the gateway and Pi Web.
+assert.equal((await call('/api/home', { headers: noFetchSite })).status, 200, 'own Origin without Sec-Fetch-Site answers');
 
 // A new chat, same-origin: answers with a session id, and no prompt is sent.
 const created = await call('/api/agent/new', { method: 'POST', headers: sameOriginApi, body: { cwd, type: 'ensure_session' } });
@@ -92,5 +108,5 @@ assert.equal(created.status, 200, `same-origin POST /api/agent/new answers 200 (
 const result = JSON.parse(created.text);
 assert.equal(result.success, true);
 assert.match(String(result.sessionId), /^[A-Za-z0-9_-]{6,}$/);
-console.log('PASS same-origin pages/API through the gateway; same-site, cross-site and foreign Origin refused (403); new chat created.');
+console.log('PASS same-origin pages/API through the gateway; same-site and cross-site refused by Pi Web, foreign Origin refused by the gateway (403 "Untrusted request", also with same-origin or no Sec-Fetch-Site); new chat created.');
 console.log(`NEW_CHAT_SESSION=${result.sessionId}`);
