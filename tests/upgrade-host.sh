@@ -34,8 +34,9 @@
 #   above, plus settings and the served Pi Web on both sides: the env file (non-default PI_TZ and
 #   PI_LOG_LEVEL) and the extra env file, written before the old install, are kept byte for byte
 #   and reach the container on the old side, the candidate and the old side again; the stored
-#   logins (Claude, Codex, saved AI accounts, the 0600 daemon identity) are part of the kept
-#   data. Pi Web reports the image's version (package.json and .next/BUILD_ID) and the page on
+#   logins are part of the kept data: the synthetic Claude .claude.json account and Codex
+#   auth.json (runtime_volume_ok, kept_state) and the 0600 daemon identity (kept_state); saved
+#   AI accounts under ai-accounts/ are not checked here. Pi Web reports the image's version (package.json and .next/BUILD_ID) and the page on
 #   30141 serves that build: 0.25.0 before, this checkout's version after the upgrade, 0.25.0
 #   again after going back with the old side's install.sh. (Podman leaves PI_WEB_PASSWORD
 #   unwired on purpose, README; the page password is not a host setting here.)

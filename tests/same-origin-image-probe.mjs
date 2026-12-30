@@ -8,8 +8,9 @@
 //     no provider is called);
 //   - a typed URL (Sec-Fetch-Site: none) still answers;
 //   - same-site and cross-site API requests get 403 from Pi Web, and a foreign Origin gets 403 from the gateway
-//     (also with Sec-Fetch-Site same-origin or without it, which Pi Web would let through, so the body
-//     "Untrusted request" shows the gateway refused); the refused POST /api/agent/new never reaches the route.
+//     (also with Sec-Fetch-Site same-origin or without it). Pi Web 0.25/0.26.1 would refuse a foreign Origin too
+//     (its own Origin/Host check), but with JSON {"error":"Untrusted API request"}; only the body, exactly
+//     "Untrusted request", shows the gateway refused. The refused POST /api/agent/new never reaches the route.
 // It prints NEW_CHAT_SESSION=<id> for nonroot-image.sh, which then checks that the container log has no extension
 // warning for that new chat ("Host-provided extension packages …" is the one Pi Web 0.25.0-r1 showed).
 import assert from 'node:assert/strict';
@@ -86,8 +87,11 @@ for (const site of ['same-site', 'cross-site']) {
 for (const origin of ['http://127.0.0.1:30999', 'https://untrusted.invalid']) {
   assert.equal((await call('/api/home', { headers: { ...sameOriginApi, origin, 'sec-fetch-site': 'same-site' } })).status, 403, 'a foreign Origin is refused');
 }
-// Who refuses a foreign Origin: Pi Web lets Sec-Fetch-Site same-origin (or none at all) through, so with those headers
-// only the gateway's Origin check can say no, and its body is exactly "Untrusted request" (Pi Web says "Untrusted API request").
+// Who refuses a foreign Origin: the status cannot tell, since Pi Web 0.25/0.26.1 also refuses a foreign Origin (403,
+// JSON {"error":"Untrusted API request"}). The gateway answers before Pi Web with the plain body "Untrusted request",
+// so the body assertions below are what tell the gateway refused. Do not remove or loosen them: without them this
+// test passes even with the gateway's Origin check gone. (Pi Web's non-API page refusal is also "Untrusted request",
+// so keep these requests on API routes.)
 const { 'sec-fetch-site': _site, ...noFetchSite } = sameOriginApi;
 for (const origin of ['http://127.0.0.1:30999', 'https://untrusted.invalid']) {
   for (const [label, headers] of [['Sec-Fetch-Site same-origin', { ...sameOriginApi, origin }], ['no Sec-Fetch-Site', { ...noFetchSite, origin }]]) {
