@@ -4,11 +4,13 @@
 > **unreleased** Agent Connect 0.1.31 (pi-paseo-plugin PR #40, head `0b6d463a`, archive
 > SHA-256 `6d98644f…`, runtime `0.18.1-r1-379bf00e0178`: the Paseo runtime lock moves
 > `ws` 8.23.0 → 8.23.4) and Omnigent plugin 0.3.46 (pi-omnigent-plugin PR #53, head
-> `0ca36f40`, archive SHA-256 `6b4a164f…`; metadata only, its combined adapter names
+> `7937afe7`, archive SHA-256 `ac16ca21…`; its two Pi Web 0.10 adapter patches now pin `ws` 8.23.4 and
+> js-yaml 4.3.3, combined patch `2f33b82e…`, adapter `b8c22f47…`, which the image checks but does not
+> apply; its combined adapter names
 > 0.1.31 and accepts 0.1.30/0.1.29/0.1.28). The text below still describes the released
 > 0.1.30/0.3.45 pair. After both are released, replace the two archives with the release
 > assets, set `cli-runtime/versions.json` and `tests/plugin-pair.test.mjs` to the release
-> SHA-256 (from each release's `SHA256SUMS`) and tag commits, and fast-forward PR #33.
+> SHA-256 (from each release's `SHA256SUMS`), the release's combined-patch SHA-256 and tag commits, and fast-forward PR #33.
 
 The image contains the released Agent Connect 0.1.30 and Omnigent plugin 0.3.45
 pair ([v0.1.30](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.30),
