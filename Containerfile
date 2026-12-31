@@ -321,7 +321,7 @@ RUN set -euo pipefail; \
     PI_WEB_ROOT=/opt/piweb/lib/node_modules/@agegr/pi-web \
       node --test /opt/patches/tests/extension-cache-live.test.mjs
 
-# Candidate pair (0.1.31/0.3.46, unreleased; see cli-runtime/versions.json): checksums and metadata are validated before installation.
+# Released pair: checksums and metadata are validated before installation.
 COPY candidate-packages/ /opt/candidate-packages/
 COPY cli-runtime/versions.json /opt/versions.json
 RUN node /opt/patches/verify-plugin-pair.mjs /opt/versions.json /opt \
