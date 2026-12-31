@@ -15,7 +15,7 @@
 #      the default of a new r16 host), so the candidate is the slim image too; r15's example
 #      says PI_VIDEO_TOOLS=true and keeps the full variant on both sides.
 #   2. scripts/upgrade.sh to this checkout: a plain image switch (no stopped-volume backup,
-#      no Runtime migration, Pi Web 0.12.0 -> 0.25.0), its hot backup in the .tar.gz format without the
+#      no Runtime migration, Pi Web 0.12.0 -> 0.26.1), its hot backup in the .tar.gz format without the
 #      regenerable data (sizes logged next to the old .tar), every write kept, legacy MCP
 #      through the bridge, wrappers, Agent Connect (running since the old install) back on
 #      this checkout's runtime revision with the daemon identity and credentials recorded
@@ -25,10 +25,21 @@
 #      identity; the regenerable data is absent after the new format and present after the
 #      old one, where scripts/prune-speech-models.sh then removes the leftover model
 #   3. writes on the candidate, then the old side's own scripts/install.sh (going back to Pi Web
-#      0.12.0 on the volume Pi Web 0.25.0 wrote): it serves the volume with every write, the
+#      0.12.0 on the volume Pi Web 0.26.1 wrote): it serves the volume with every write, the
 #      Runtime entries intact, Agent Connect on its revision
 #   4. scripts/upgrade.sh with PI_INSTALL_TEST_AFTER_START failing after the candidate
 #      served: the previous units come back and the old side restarts on the same volume
+#
+# 0.25.0-r2 (the current GitHub Latest) and 0.25.0-r1 (Pi Web 0.25.0, slim like r16): the r16 path
+#   above, plus settings and the served Pi Web on both sides: the env file (non-default PI_TZ and
+#   PI_LOG_LEVEL) and the extra env file, written before the old install, are kept byte for byte
+#   and reach the container on the old side, the candidate and the old side again; the stored
+#   logins are part of the kept data: the synthetic Claude .claude.json account and Codex
+#   auth.json (runtime_volume_ok, kept_state) and the 0600 daemon identity (kept_state); saved
+#   AI accounts under ai-accounts/ are not checked here. Pi Web reports the image's version (package.json and .next/BUILD_ID) and the page on
+#   30141 serves that build: 0.25.0 before, this checkout's version after the upgrade, 0.25.0
+#   again after going back with the old side's install.sh. (Podman leaves PI_WEB_PASSWORD
+#   unwired on purpose, README; the page password is not a host setting here.)
 #
 # r13 (the legacy first-Runtime migration, an r13 volume upgraded straight to this version):
 #   1. install 0.12.0-r13 with its own scripts/install.sh (the published arm64 image,
@@ -47,18 +58,22 @@
 #      names the entry, both exports and the manual start command, which works
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [r16|r15|r13]}" && pwd -P)
+old=$(cd "${1:?usage: tests/upgrade-host.sh <old checkout> [0.25.0-r2|0.25.0-r1|r16|r15|r13]}" && pwd -P)
 from=${2:-r16}
+# old_rel: the old side's release tag; the 0.12.0 releases are named by their revision alone.
 # old_ref: the published arm64 manifest digest (release notes) of the variant the old side's own
 # example env file selects; variant: that image's tag suffix (-slim for PI_VIDEO_TOOLS=false).
 case $from in
   r16) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:31d07f24c6d6b4e559e91c6344fa03829f824ad000389e9ecd881e1e46a75817 variant=-slim ;;
   r15) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:b9cc5a592e6e37f77c7a1055d3ed93b93556297b8da52f2542d51ff83e60f6f9 variant= ;;
   r13) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:bc37e2b281876b801c40dc1549905135ad3cc8cdebdcfd22aca72f2bfe086396 variant= ;;
-  *) echo "usage: tests/upgrade-host.sh <old checkout> [r16|r15|r13]" >&2; exit 2 ;;
+  0.25.0-r2) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:095bea421a020c067db460d7862d6d44a0f68e75e5c85badd84cedcf615ea49a variant=-slim ;;
+  0.25.0-r1) old_ref=ghcr.io/woowtech/woow-podman-pi-agent-host@sha256:94dfe29786d379e7cf7a4bc41c5aff2918ae3b3487243f03b817ff3f34b7abc6 variant=-slim ;;
+  *) echo "usage: tests/upgrade-host.sh <old checkout> [0.25.0-r2|0.25.0-r1|r16|r15|r13]" >&2; exit 2 ;;
 esac
-old_tag=localhost/woow-podman-pi-agent-host:0.12.0-$from
-grep -qxF "Image=$old_tag@@PI_IMAGE_VARIANT@@" "$old/quadlet/pi-web.container" || { echo "FAIL: $old is not the 0.12.0-$from checkout" >&2; exit 1; }
+case $from in r1[3-6]) old_rel=0.12.0-$from ;; *) old_rel=$from ;; esac
+old_tag=localhost/woow-podman-pi-agent-host:$old_rel
+grep -qxF "Image=$old_tag@@PI_IMAGE_VARIANT@@" "$old/quadlet/pi-web.container" || { echo "FAIL: $old is not the $old_rel checkout" >&2; exit 1; }
 want_tools=true
 [[ -z $variant ]] || want_tools=false
 grep -qxF "PI_VIDEO_TOOLS=$want_tools" "$old/config/pi-agent.env.example" || { echo "FAIL: $from's example env file does not select the ${variant:-full} image" >&2; exit 1; }
@@ -95,13 +110,58 @@ verify_sums() {
   printf '%s\n' "$tar"
 }
 
-step "install 0.12.0-$from from its own checkout"
+# 0.25.0 old sides: settings written before the first install, and the served Pi Web.
+settings_check=false
+[[ $from == 0.25.0-* ]] && settings_check=true
+ENV_FILE=$HOME/.config/pi-agent/pi-agent.env
+EXTRA_FILE=$HOME/.config/pi-agent/pi-agent-extra.env
+old_piweb=$(sed -n 's/^ARG PI_WEB_VERSION=//p' "$old/Containerfile" | head -n1)
+new_piweb=$(sed -n 's/^ARG PI_WEB_VERSION=//p' "$REPO/Containerfile" | head -n1)
+[[ -n $old_piweb && -n $new_piweb ]] || fail "cannot read the Pi Web versions"
+write_settings() {
+  [[ ! -e $ENV_FILE && ! -e $EXTRA_FILE ]] || fail "settings exist before the first install"
+  mkdir -p "$(dirname "$ENV_FILE")"
+  chmod 700 "$(dirname "$ENV_FILE")"
+  (umask 077
+   sed -e 's/^PI_TZ=.*/PI_TZ=Europe\/Berlin/' -e 's/^PI_LOG_LEVEL=.*/PI_LOG_LEVEL=debug/' "$old/config/pi-agent.env.example" >"$ENV_FILE"
+   printf '%s\n' '# upgrade-host: a user value in the extra env file' 'WOOW_UPGRADE_HOST_PROBE=kept-across-versions' >"$EXTRA_FILE")
+  grep -qx 'PI_TZ=Europe/Berlin' "$ENV_FILE" || fail "cannot write the test PI_TZ"
+  grep -qx 'PI_LOG_LEVEL=debug' "$ENV_FILE" || fail "cannot write the test PI_LOG_LEVEL"
+}
+settings_sum() { sha256sum "$ENV_FILE" "$EXTRA_FILE"; stat -c '%a %n' "$ENV_FILE" "$EXTRA_FILE"; }
+# settings_kept <label>: the two files are unchanged and pi-web runs with their values.
+settings_kept() {
+  [[ $(settings_sum) == "$settings_before" ]] || { diff <(echo "$settings_before") <(settings_sum) || true; fail "settings files changed ($1)"; }
+  local env kv
+  env=$(podman container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' pi-web)
+  for kv in TZ=Europe/Berlin LOG_LEVEL=debug WOOW_UPGRADE_HOST_PROBE=kept-across-versions; do
+    grep -qxF -- "$kv" <<<"$env" || fail "pi-web runs without $kv ($1)"
+  done
+  echo "settings kept ($1): TZ, LOG_LEVEL and the extra env value reach pi-web; both files unchanged"
+}
+# served_piweb <version> <label>: the installed Pi Web is <version> with its pinned build, and the
+# page on 30141 serves that build.
+served_piweb() {
+  local have bid code
+  have=$(podman exec pi-web node -p 'require("/usr/local/lib/node_modules/@agegr/pi-web/package.json").version') || fail "cannot read the Pi Web version ($2)"
+  [[ $have == "$1" ]] || fail "Pi Web is $have, want $1 ($2)"
+  bid=$(podman exec pi-web cat /usr/local/lib/node_modules/@agegr/pi-web/.next/BUILD_ID) || fail "no BUILD_ID ($2)"
+  [[ $bid == "woow-pi-web-$1-"* ]] || fail "BUILD_ID $bid is not a woow $1 build ($2)"
+  code=$(curl -s -m 20 -o "$work/page.html" -w '%{http_code}' "http://127.0.0.1:30141/") || true
+  [[ $code == 200 ]] || fail "GET / -> ${code:-000} ($2)"
+  grep -qF -- "$bid" "$work/page.html" || fail "the page on 30141 does not serve build $bid ($2)"
+  echo "Pi Web $have serves build $bid ($2)"
+}
+
+step "install $old_rel from its own checkout"
+if $settings_check; then write_settings; settings_before=$(settings_sum); fi
 podman pull -q "$old_ref" >/dev/null
 podman tag "$old_ref" "$old_image"
 old_id=$(podman image inspect --format '{{.Id}}' "$old_image")
 (cd "$old" && bash scripts/install.sh) >"$logs/1-install-$from.log" 2>&1 || { tail -n 80 "$logs/1-install-$from.log"; fail "$from install"; }
 [[ $(running_id) == "$old_id" ]] || fail "$from does not run the published $from image"
 healthy "$from-installed"
+if $settings_check; then settings_kept "$from installed"; served_piweb "$old_piweb" "$from installed"; fi
 
 # legacy_mcp_answers: the legacy MCP server, only in mcp.json, answers through the bridge entry.
 legacy_mcp_answers() {
@@ -196,7 +256,7 @@ wait_healthy() {
   fail "pi-web did not become healthy ($1)"
 }
 
-if [[ $from == r16 || $from == r15 ]]; then
+if [[ $from == r16 || $from == r15 || $from == 0.25.0-* ]]; then
   step "synthetic data on $from"
   podman exec -i pi-web sh -c 'umask 077; cat >/data/pi-agent/legacy-echo.mjs' <"$REPO/tests/legacy/echo-mcp-server.mjs"
   in_pi '
@@ -221,9 +281,9 @@ if [[ $from == r16 || $from == r15 ]]; then
   regen_present yes
   podman exec pi-web sh -c 'stat -c "%a %n" /data/pi-agent/pi-paseo/daemon/daemon-keypair.json /data/pi-agent/pi-paseo/daemon/server-id' | tee "$logs/identity-modes-$from.log"
   kept_before=$(kept_state)
-  # r16's backup.sh writes the .tar.gz by default; --full is its `podman volume export` (.tar).
+  # r16's and 0.25.0's backup.sh write the .tar.gz by default; --full is their `podman volume export` (.tar).
   old_backup_args=(--dest "$work/old-backup")
-  [[ $from == r16 ]] && old_backup_args+=(--full)
+  [[ $from == r15 ]] || old_backup_args+=(--full)
   (cd "$old" && bash scripts/backup.sh "${old_backup_args[@]}") >"$logs/1b-backup-$from.log" 2>&1 || { tail -n 40 "$logs/1b-backup-$from.log"; fail "$from backup.sh"; }
   old_tar=$(verify_sums "$work/old-backup")
   [[ $old_tar == *.tar ]] || fail "$from backup.sh did not write a .tar: $old_tar"
@@ -253,6 +313,7 @@ if [[ $from == r16 || $from == r15 ]]; then
   target_id=$(podman image inspect --format '{{.Id}}' "$target_image")
   [[ $(running_id) == "$target_id" && $target_id != "$prev_id" ]] || fail "pi-web does not run the candidate image"
   healthy upgraded
+  if $settings_check; then settings_kept "upgraded from $from"; served_piweb "$new_piweb" "upgraded from $from"; fi
   runtime_volume_ok
   legacy_mcp_answers
   wrappers_work upgraded
@@ -316,6 +377,7 @@ if [[ $from == r16 || $from == r15 ]]; then
   (cd "$old" && bash scripts/install.sh) >"$logs/3-install-$from-again.log" 2>&1 || { tail -n 80 "$logs/3-install-$from-again.log"; fail "$from install after the upgrade"; }
   [[ $(running_id) == "$prev_id" ]] || fail "$from does not run the original image after going back"
   healthy "back-on-$from"
+  if $settings_check; then settings_kept "back on $from"; served_piweb "$old_piweb" "back on $from"; fi
   runtime_volume_ok
   in_pi '
     const assert=require("node:assert/strict"),fs=require("node:fs"),base="/data/pi-agent/";
@@ -356,6 +418,7 @@ SH
   [[ ! -e $rb/before-runtime && ! -e $rb/after-runtime ]] || fail "a failed plain switch restored or exported the volume"
   [[ $(running_id) == "$prev_id" ]] || fail "pi-web does not run the $from image ID after recovery"
   healthy recovered
+  if $settings_check; then settings_kept "recovered on $from"; served_piweb "$old_piweb" "recovered on $from"; fi
   runtime_volume_ok
   agent_connect old check
   # Same Runtime on both sides: the volume is not restored, so what the failed candidate wrote stays.

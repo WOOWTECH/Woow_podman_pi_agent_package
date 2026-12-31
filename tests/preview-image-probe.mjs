@@ -54,14 +54,15 @@ for (const key of keys) {
   if (previous) assert.ok(liveProps[key] !== previous[key], `${key} (preview-props) rotates across restart`);
   if (previous) assert.ok(live.preview[key] !== previous[key], `${key} rotates across restart`);
 }
-// Positive control proves the request really reaches Next's revalidation path.
-assert.equal(await request(30142, { 'x-prerender-revalidate': liveProps.previewModeId }), 200, 'current ID exercises middleware bypass path');
-for (const old of [built.preview, builtProps, published.preview, ...(previous ? [previous] : [])]) {
+// Pi Web 0.26.1 (#2381): bin/pi-web.js starts Next through bin/next-server.js, which drops x-prerender-revalidate,
+// so even the ID in the files no longer skips proxy.ts. The positive control (Next started without the launcher
+// honours that ID) is in patches/tests/container-layout-live.test.mjs, on this image's own build.
+for (const old of [liveProps, built.preview, builtProps, published.preview, ...(previous ? [previous] : [])]) {
   const header = { 'x-prerender-revalidate': old.previewModeId };
-  assert.equal(await request(30142, header), 401, 'stale ID cannot bypass Next authentication');
+  assert.equal(await request(30142, header), 401, 'no preview ID (current, build-time, published, previous) bypasses Next authentication');
   assert.equal(await request(30142, { ...header, host: 'untrusted.invalid' }), 403, 'stale ID cannot bypass Next host validation');
   assert.equal(await request(30141, header), 401, 'stale ID cannot bypass gateway authentication');
   assert.equal(await request(30141, { ...header, host: 'untrusted.invalid' }), 403, 'stale ID cannot bypass gateway host validation');
 }
 fs.writeFileSync(state, JSON.stringify(live.preview), { mode: 0o600 });
-console.log(`PASS nonroot preview rotation, direct Next and gateway authentication/host checks (${previous ? 'restart' : 'first start'}).`);
+console.log(`PASS nonroot preview rotation; current, build-time, published and previous preview IDs refused by Next and the gateway (${previous ? 'restart' : 'first start'}).`);

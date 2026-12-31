@@ -1,4 +1,4 @@
-# Agent Connect / Omnigent in Podman 0.25.0-r2
+# Agent Connect / Omnigent in Podman 0.26.1-r1
 
 The image contains the released Agent Connect 0.1.30 and Omnigent plugin 0.3.45
 pair ([v0.1.30](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.30),
@@ -11,7 +11,7 @@ unchanged (`22d3a604…`), so both move together and
 Agent Connect adapter and combined adapter digests. The build verifies both
 archives before extraction; tests check their cross-version metadata. The
 Pi Web 0.10 combined adapter is verified for provenance, never applied to the
-image's Pi Web 0.25.0.
+image's Pi Web 0.26.1.
 
 Agent Connect 0.1.30 changes, from 0.1.29, only how it gets the Pi SDK: the SDK
 is a peer dependency, no longer one of its `dependencies`. Pi Web 0.25's SDK 1.11
@@ -98,7 +98,7 @@ on first use. The image therefore uses the already hash-locked HA 0.16 inputs
 and the reviewed reminder, model-list and native-maintenance preservation
 patches. Python and venv remain separate layers. Persistent user binaries
 still precede image defaults. `pi-omnigent` refuses the plugin's Pi Web 0.10
-installation/launcher commands; the package owns Pi Web 0.25.
+installation/launcher commands; the package owns Pi Web 0.26.1.
 
 Portable bridge, lifecycle, runtime preparation/splitting, compiled Settings
 patch, Pi Web source rebuild pins, maintenance patches and smoke fixtures were
@@ -107,14 +107,17 @@ adapted from [WOOWTECH/Woow_ha_pi_agent_add_on](https://github.com/WOOWTECH/Woow
 traceability; these modules have no Supervisor, bashio, s6 or HA runtime
 requirement. MIT plugin licenses are included beside the bridges.
 
-Pi Web source is fixed at v0.25.0, commit 167d493f94a52682f70fe63bbc918cd8792886b7.
-`patches/pi-web-source/build-pins.json` pins the three source patches (dependency
-overrides with the Next 16.5.1 lock, preview-secret rotation through the image's
-links, the Omnigent / Agent Connect / AI 帳號 Settings tabs) by SHA-256, in the order
-the build applies them, and the patched package.json and lock. The patches and the
-SDK patch scripts are the same files as in the PaaS image and the HA add-on. The
+Pi Web source is fixed at v0.26.1, commit 5e5d582f24409adcbe4f81cdb22e485f3bc66696.
+`patches/pi-web-source/build-pins.json` pins the two source patches (dependency
+overrides with the Next 16.5.1 lock, the Omnigent / Agent Connect / AI 帳號 Settings
+tabs) by SHA-256, in the order the build applies them, and the patched package.json
+and lock. The 0.25.0 preview-secret rotation patch is retired: Pi Web 0.26.1 drops the
+`x-prerender-revalidate` header in `bin/next-server.js`, and `prepare-preview.mjs`
+still gives the preview files fresh secrets at every start. The patches and the SDK
+patch scripts are the same files as on the HA add-on's Pi Web 0.26.1 branch (and the
+PaaS image when it moves to 0.26.1); the three platforms move together. The
 compiled-output Settings patch of Pi Web 0.12.0 is gone: the tabs are built from
-source. The ChatGPT device ID is passed by Pi Web 0.25.0 itself (the build tests it),
+source. The ChatGPT device ID is passed by Pi Web itself (0.25.0 and later; the build tests it),
 the CJK path fix is upstream in SDK 1.11 (the patch only confirms that), and the
 extension cache per working folder is still patched.
 

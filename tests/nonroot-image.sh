@@ -96,20 +96,34 @@ podman run -d --name "$name" --network none --userns keep-id --user "$owner_uid:
   -v "$PI_WEB_PUBLISHED_MANIFEST:/opt/published-preview.json:ro" \
   -e TZ=Asia/Taipei -e VIDEO_PIPELINE_ENABLED=false -e PI_WEB_PASSWORD=fixture-only-password "$image" >/dev/null
 podman exec "$name" node /opt/image-tests/preview-image-probe.mjs
+# Same-origin pages and API through the gateway, same-site/cross-site refused (Pi Web 0.26.1 #2328), and a new
+# chat (no prompt). Its log must carry no extension warning: Pi Web prints every startup issue of a session as
+# "[pi-web] session <id>: <message>", and 0.25.0-r1 showed "Host-provided extension packages …" in each new chat.
+podman exec "$name" node /opt/image-tests/same-origin-image-probe.mjs | tee "$work/same-origin.log"
+session=$(sed -n 's/^NEW_CHAT_SESSION=//p' "$work/same-origin.log")
+test -n "$session"
+sleep 5
+podman logs "$name" >"$work/new-chat.log" 2>&1
+if grep -q 'Host-provided extension packages' "$work/new-chat.log" || grep -qF "session $session: Extension" "$work/new-chat.log"; then
+  echo 'FAIL the new chat logged an extension warning:' >&2
+  grep -F "session $session:" "$work/new-chat.log" >&2 || true
+  exit 1
+fi
+echo "PASS new chat $session: no extension warning in the container log"
 podman restart --time 15 "$name" >/dev/null
 podman exec "$name" node /opt/image-tests/preview-image-probe.mjs
 stop
-# A writable manifest prepared successfully but subsequently made read-only
-# must make the real launcher (the pi-web wrapper, then upstream bin/pi-web.js
-# with the symlink rotation patch) exit before spawning Next.
+# A private preview directory that cannot be prepared (here a plain file in its place) must make the real
+# entrypoint stop before Pi Web starts: prepare-preview.mjs now writes the fresh secrets itself (the 0.25.0
+# launcher's own rotation is gone in Pi Web 0.26.1).
 if podman run --rm --network none --userns keep-id --user "$owner_uid:$owner_gid" \
   --security-opt no-new-privileges --entrypoint /usr/bin/tini "$image" -- bash -c '
-    node /usr/local/lib/pi-web/prepare-preview.mjs /usr/local/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.image.json /tmp/pi-web-preview /usr/local/lib/node_modules/@agegr/pi-web/.next/server/preview-props.image.json
-    chmod 500 /tmp/pi-web-preview
-    exec /usr/local/bin/pi-web
+    : > /tmp/pi-web-preview
+    exec /usr/local/bin/pi-web-start.sh
   ' >"$work/rotation-failure.log" 2>&1; then
-  echo 'FAIL launcher accepted an unwritable preview manifest' >&2
+  echo 'FAIL the entrypoint started without a private preview directory' >&2
   exit 1
 fi
-grep -q 'Cannot start pi-web safely. .next/server/preview-props.json could not be replaced' "$work/rotation-failure.log"
+grep -q 'Cannot prepare private pi-web preview manifest; refusing to start.' "$work/rotation-failure.log"
+if grep -q 'Ready in\|Local:' "$work/rotation-failure.log"; then echo 'FAIL Next started anyway' >&2; exit 1; fi
 echo 'PASS actual legacy-root to keep-id startup/restart, unchanged original file ownership/modes/bytes, shipped backup export, restore import and ownership rollback.'

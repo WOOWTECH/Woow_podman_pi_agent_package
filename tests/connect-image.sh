@@ -21,11 +21,12 @@ podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node --test /opt/image-tests/connect-login-contract.test.mjs
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -v "$PWD/tests:/opt/image-tests:ro" "$image" -- node /opt/image-tests/claude-provider-uid-smoke.mjs
-# Pi Web 0.25.0 from this image in the shipped layout (patches/tests/container-layout-live.test.mjs), as this
-# nonroot UID: read-only .next, both preview secrets files linked into a private directory, the pi-web wrapper.
-# It starts, rotates through the links, honours only this launch's preview ID, serves /, /login, the three
-# Settings tabs and the ChatGPT sign-in URL with the device ID, and refuses `pi-web update`. prepare-preview
-# first, as pi-web-start.sh does, so the image's links resolve to the build-time copies the test starts from.
+# Pi Web 0.26.1 from this image in the shipped layout (patches/tests/container-layout-live.test.mjs), as this
+# nonroot UID: read-only .next, both preview secrets files linked into a private directory that prepare-preview
+# fills with fresh secrets, the pi-web wrapper. It starts through bin/pi-web.js, refuses every preview ID (the
+# launcher's bin/next-server.js drops the header; Next started directly honours the current one: positive
+# control), serves /, /login, the three Settings tabs and the ChatGPT sign-in URL with the device ID, and refuses
+# `pi-web update`. prepare-preview runs first, as pi-web-start.sh does.
 podman run --rm --network none "${runtime[@]}" --entrypoint /usr/bin/tini \
   -e PI_WEB_ROOT=/usr/local/lib/node_modules/@agegr/pi-web \
   -v "$PWD/patches:/opt/image-patches:ro" "$image" -- bash -c '
