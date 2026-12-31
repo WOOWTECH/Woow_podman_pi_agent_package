@@ -2,14 +2,14 @@
 
 ## 0.26.1-r1
 
-Not released yet: merging, the git tag (which publishes the GHCR image) and the GitHub Release wait for the owner.
-尚未發布：合併、推 tag（會發佈 GHCR 映像）與 GitHub Release 都等負責人決定。
-
 - **Pi Web 0.25.0 → 0.26.1** (`agegr/pi-web` v0.26.1 = commit `5e5d582f`, Next 16.5.1, Pi SDK 1.12.0); the image tag
   follows the Pi Web version, `0.26.1-r1`. The source patches are now two, checked by SHA-256 in
   `patches/pi-web-source/build-pins.json`:
-  - `pi-web-0.26.1-deps.patch` (`564405ef…`): the same overrides; package.json and lock taken from the combined
+  - `pi-web-0.26.1-deps.patch` (`f72bcd36…`): the same overrides; package.json and lock taken from the combined
     adapter of Native prep/piweb-0261 (PR #51); build ID `woow-pi-web-0.26.1-c1`.
+    `ws` is now 8.23.4 (override and lock; was 8.23.1): ws 8.0.0–8.23.3 got four high-severity DoS advisories on
+    2026-12-30/31, all fixed only in 8.23.4, and they fail the build's `npm audit --audit-level=high` gate. No ws
+    below 8.23.4 is left in the lock; package.json and lock match the combined adapter of pi-omnigent-plugin #52.
   - `pi-web-0.26.1-settings-tabs.patch` (`444bbd52…`): the Omnigent, Agent Connect and AI 帳號 tabs, re-ported onto
     the new phone Back handling in SettingsPanel.tsx.
   - `pi-web-0.25.0-preview-symlink-rotation.patch` is retired: upstream #2381 deleted its own rotation and starts
