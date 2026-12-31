@@ -6,9 +6,9 @@ import { execFileSync } from 'node:child_process';
 const pins = JSON.parse(fs.readFileSync('cli-runtime/versions.json'));
 const sha = data => createHash('sha256').update(data).digest('hex');
 test('released archives match immutable paired versions, source and adapter pins', () => {
-  assert.equal(pins.agentConnect.version, '0.1.30'); assert.equal(pins.omnigentPlugin.version, '0.3.45');
-  assert.equal(pins.agentConnect.sha256, '1d2b00f4aa04c59b09e81d797a78e2679c0a7ce0d8931b498834d8582d7816f8');
-  assert.equal(pins.omnigentPlugin.sha256, '89b69e8fe989d240cd2522bd3462f245e7d7da37a1dd2523885120ceeee25ccc');
+  assert.equal(pins.agentConnect.version, '0.1.31'); assert.equal(pins.omnigentPlugin.version, '0.3.46');
+  assert.equal(pins.agentConnect.sha256, '6d98644f95d69c6c673fe7a742f330d02ccad4cc0f204b9dc7d437e9ea444ff1');
+  assert.equal(pins.omnigentPlugin.sha256, '6b4a164f5d808f8580d3e80d7fc7005f5c94a9f760b3945a942a647557ef3987');
   for (const pin of [pins.agentConnect, pins.omnigentPlugin]) {
     assert.equal(sha(fs.readFileSync(pin.archive)), pin.sha256);
     const pkg = JSON.parse(execFileSync('tar', ['-xOzf', pin.archive, 'package/package.json']));
@@ -27,7 +27,7 @@ test('the build expects the pinned Agent Connect version and the runtime revisio
   // The plugin names its runtime release <Paseo version>-r1-<first 12 hex of runtime/package-lock.json's SHA-256>.
   const lock = execFileSync('tar', ['-xOzf', pins.agentConnect.archive, 'package/runtime/package-lock.json']);
   assert.equal(pins.agentConnect.runtimeRevision, `${pins.agentConnect.paseoVersion}-r1-${sha(lock).slice(0, 12)}`);
-  assert.equal(pins.agentConnect.runtimeRevision, '0.18.1-r1-650ff47586d4');
+  assert.equal(pins.agentConnect.runtimeRevision, '0.18.1-r1-379bf00e0178');
   const containerfile = fs.readFileSync('Containerfile', 'utf8');
   const lines = containerfile.split('\n').filter(line => line.includes('PI_PASEO_EXPECTED_VERSION='));
   assert.equal(lines.length, 1);

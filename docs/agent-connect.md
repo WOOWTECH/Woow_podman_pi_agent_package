@@ -1,5 +1,15 @@
 # Agent Connect / Omnigent in Podman 0.26.1-r1
 
+> **Candidate branch `ws/ac0131-candidate` (do not merge).** This branch swaps in the
+> **unreleased** Agent Connect 0.1.31 (pi-paseo-plugin PR #40, head `0b6d463a`, archive
+> SHA-256 `6d98644f…`, runtime `0.18.1-r1-379bf00e0178`: the Paseo runtime lock moves
+> `ws` 8.23.0 → 8.23.4) and Omnigent plugin 0.3.46 (pi-omnigent-plugin PR #53, head
+> `0ca36f40`, archive SHA-256 `6b4a164f…`; metadata only, its combined adapter names
+> 0.1.31 and accepts 0.1.30/0.1.29/0.1.28). The text below still describes the released
+> 0.1.30/0.3.45 pair. After both are released, replace the two archives with the release
+> assets, set `cli-runtime/versions.json` and `tests/plugin-pair.test.mjs` to the release
+> SHA-256 (from each release's `SHA256SUMS`) and tag commits, and fast-forward PR #33.
+
 The image contains the released Agent Connect 0.1.30 and Omnigent plugin 0.3.45
 pair ([v0.1.30](https://github.com/WOOWTECH/pi-paseo-plugin/releases/tag/v0.1.30),
 `0cf022b7`; [v0.3.45](https://github.com/WOOWTECH/pi-omnigent-plugin/releases/tag/v0.3.45),
