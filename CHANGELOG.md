@@ -2,6 +2,12 @@
 
 ## 0.26.1-r1
 
+- **Candidate only (branch `ws/ac0131-candidate`, not for release):** Agent Connect 0.1.30 → 0.1.31 (unreleased,
+  pi-paseo-plugin PR #40 `0b6d463a`, SHA-256 `6d98644f…`; Paseo runtime `ws` 8.23.0 → 8.23.4, runtime
+  `0.18.1-r1-379bf00e0178`) and Omnigent plugin 0.3.45 → 0.3.46 (unreleased, pi-omnigent-plugin PR #53 `7937afe7`,
+  SHA-256 `ac16ca21…`; its two Pi Web 0.10 adapter patches now pin `ws` 8.23.4 and js-yaml 4.3.3,
+  so the combined patch is `2f33b82e…` and the Omnigent adapter `b8c22f47…`; the image checks but does not apply them). Replaced by the released archives and hashes before PR #33 merges.
+  候選分支：Agent Connect 0.1.31、Omnigent 外掛 0.3.46 都還沒發布；發布後換成正式封包與雜湊再併進 #33。
 - **Pi Web 0.25.0 → 0.26.1** (`agegr/pi-web` v0.26.1 = commit `5e5d582f`, Next 16.5.1, Pi SDK 1.12.0); the image tag
   follows the Pi Web version, `0.26.1-r1`. The source patches are now two, checked by SHA-256 in
   `patches/pi-web-source/build-pins.json`:
